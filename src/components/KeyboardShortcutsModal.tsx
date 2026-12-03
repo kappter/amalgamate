@@ -1,0 +1,64 @@
+import React from "react";
+import { Keyboard } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+interface KeyboardShortcutsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+const SHORTCUTS = [
+  { key: "R", description: "Initiate a new Random Mode encounter" },
+  { key: "I", description: "Open 'Introduce a concept' (Accretion) modal" },
+  { key: "1", description: "Switch to Encounter Observatory" },
+  { key: "2", description: "Switch to History & Lineage" },
+  { key: "3", description: "Switch to Local Intellectual Passport" },
+  { key: "4", description: "Switch to Concept Bank Explorer" },
+  { key: "5", description: "Switch to Guided Sailboat Demonstration" },
+  { key: "?", description: "Toggle this keyboard shortcuts reference" },
+  { key: "Esc", description: "Close open dialogs" },
+];
+
+export function KeyboardShortcutsModal({
+  open,
+  onClose,
+}: KeyboardShortcutsModalProps) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="celestial-panel max-w-md border-slate-400/25 bg-[#0d1527] text-slate-100">
+        <DialogHeader className="border-b border-slate-400/15 pb-3 text-left">
+          <div className="flex items-center gap-2">
+            <Keyboard className="h-4 w-4 text-amber-300" />
+            <DialogTitle className="font-display text-lg font-medium text-slate-50">
+              Keyboard Navigation
+            </DialogTitle>
+          </div>
+          <DialogDescription className="text-xs text-slate-400">
+            Shortcuts pause automatically while typing in inputs or when a
+            dialog is open.
+          </DialogDescription>
+        </DialogHeader>
+
+        <ul className="mt-1 space-y-2">
+          {SHORTCUTS.map((item) => (
+            <li
+              key={item.key}
+              className="flex items-center justify-between gap-3 rounded-lg border border-slate-400/10 bg-slate-950/60 px-3 py-2 text-xs"
+            >
+              <span className="text-slate-300">{item.description}</span>
+              <kbd className="font-mono-meta rounded border border-amber-300/35 bg-amber-300/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                {item.key}
+              </kbd>
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
+  );
+}

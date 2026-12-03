@@ -1,0 +1,881 @@
+{
+  "bankId": "amalgamator_foundational_seed",
+  "bankName": "Foundational Conceptual Universe",
+  "bankVersion": "1.0.0",
+  "schemaVersion": 1,
+  "description": "Extensible foundational seed library of 100 concepts distributed across ten disciplines for Milestone 0: The First Encounter.",
+  "disciplines": [
+    {
+      "id": "physics-astronomy",
+      "label": "Physics & Astronomy",
+      "shortLabel": "Physics",
+      "description": "Matter, energy, waves, spacetime, and celestial dynamics."
+    },
+    {
+      "id": "mathematics",
+      "label": "Mathematics",
+      "shortLabel": "Math",
+      "description": "Pattern, structure, logic, symmetry, probability, and formal spaces."
+    },
+    {
+      "id": "computer-science",
+      "label": "Computer Science",
+      "shortLabel": "Computing",
+      "description": "Information, computation, distributed systems, and emergent algorithms."
+    },
+    {
+      "id": "biology",
+      "label": "Biology",
+      "shortLabel": "Biology",
+      "description": "Living systems, adaptation, ecology, signaling, and molecular inheritance."
+    },
+    {
+      "id": "engineering",
+      "label": "Engineering",
+      "shortLabel": "Engineering",
+      "description": "Constructed mechanisms, materials, structural forces, and resilient systems."
+    },
+    {
+      "id": "music",
+      "label": "Music",
+      "shortLabel": "Music",
+      "description": "Acoustic harmony, temporal organization, timbre, and expressive form."
+    },
+    {
+      "id": "philosophy",
+      "label": "Philosophy",
+      "shortLabel": "Philosophy",
+      "description": "Epistemology, metaphysics, reasoning, inquiry, and frameworks of meaning."
+    },
+    {
+      "id": "language",
+      "label": "Language",
+      "shortLabel": "Language",
+      "description": "Symbols, semantic drift, translation, discourse, and shared communication."
+    },
+    {
+      "id": "art-design",
+      "label": "Art & Design",
+      "shortLabel": "Art & Design",
+      "description": "Visual composition, craft, affordances, light, space, and material expression."
+    },
+    {
+      "id": "human-experience",
+      "label": "Human Experience",
+      "shortLabel": "Humanities",
+      "description": "Attention, memory, perception, ritual, emotion, and lived discovery."
+    }
+  ],
+  "concepts": [
+    {
+      "id": "concept_phys_resonance",
+      "name": "Resonance",
+      "definition": "The amplification of oscillation when a system is driven at a frequency matching one of its natural vibrational frequencies.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Waves & Oscillations",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phys_entropy",
+      "name": "Entropy",
+      "definition": "A measure of the number of microscopic configurations consistent with a system's macroscopic state, associated with energy dispersal and irreversibility.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Thermodynamics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phys_gravitational_lensing",
+      "name": "Gravitational Lensing",
+      "definition": "The bending of light from a distant astronomical source as it passes through the curved spacetime around an intervening massive body.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Relativistic Astrophysics",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_phys_buoyancy",
+      "name": "Buoyancy",
+      "definition": "The upward force exerted by a fluid on an immersed object, equal in magnitude to the weight of the fluid displaced.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Fluid Mechanics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phys_phase_transition",
+      "name": "Phase Transition",
+      "definition": "An abrupt change in a material's macroscopic properties—such as solid to liquid or non-magnetic to magnetic—driven by crossing a critical threshold.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Statistical Mechanics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phys_superposition",
+      "name": "Superposition",
+      "definition": "The principle that linear combinations of valid physical states or waves form new valid states, producing interference until constrained by interaction.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Quantum & Wave Mechanics",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_phys_orbital_resonance",
+      "name": "Orbital Resonance",
+      "definition": "A gravitational coupling in which orbiting bodies exert regular, periodic mutual pulls because their orbital periods stand in a simple integer ratio.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Celestial Mechanics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phys_interference",
+      "name": "Wave Interference",
+      "definition": "The pattern produced when two or more overlapping waves reinforce each other in some regions and cancel each other in others.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Optics & Acoustics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phys_event_horizon",
+      "name": "Event Horizon",
+      "definition": "A boundary in spacetime beyond which events cannot send light or causal signals to an outside observer.",
+      "discipline": "physics-astronomy",
+      "subtopic": "General Relativity",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_phys_acoustic_levitation",
+      "name": "Acoustic Levitation",
+      "definition": "The suspension of small droplets or particles in air at the quiet nodes of intense standing sound waves using acoustic radiation pressure.",
+      "discipline": "physics-astronomy",
+      "subtopic": "Applied Acoustics",
+      "difficulty": "specialized"
+    },
+
+    {
+      "id": "concept_math_symmetry",
+      "name": "Symmetry",
+      "definition": "Invariance of an object, equation, or system under a specific transformation such as rotation, reflection, or permutation.",
+      "discipline": "mathematics",
+      "subtopic": "Geometry & Group Theory",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_math_recursion",
+      "name": "Recursion",
+      "definition": "Defining a process, sequence, or structure in terms of simpler instances of itself, anchored by one or more base cases.",
+      "discipline": "mathematics",
+      "subtopic": "Discrete Mathematics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_math_fractal",
+      "name": "Fractal",
+      "definition": "A geometric structure exhibiting self-similar detail across multiple scales and often possessing a non-integer dimension.",
+      "discipline": "mathematics",
+      "subtopic": "Dynamical Systems",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_math_topology",
+      "name": "Topology",
+      "definition": "The study of spatial properties preserved under continuous stretching and bending without tearing or gluing.",
+      "discipline": "mathematics",
+      "subtopic": "Geometry & Spaces",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_math_bayesian_inference",
+      "name": "Bayesian Inference",
+      "definition": "A formal method for updating the probability assigned to a hypothesis as new evidence is observed, combining prior belief with likelihood.",
+      "discipline": "mathematics",
+      "subtopic": "Probability & Statistics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_math_game_theory",
+      "name": "Game Theory",
+      "definition": "The mathematical analysis of strategic interaction among decision-makers whose outcomes depend on one another's choices.",
+      "discipline": "mathematics",
+      "subtopic": "Decision & Strategy",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_math_fixed_point",
+      "name": "Fixed Point",
+      "definition": "An element of a domain that remains unchanged when a given function or transformation is applied to it.",
+      "discipline": "mathematics",
+      "subtopic": "Analysis & Topology",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_math_graph_isomorphism",
+      "name": "Graph Isomorphism",
+      "definition": "A one-to-one correspondence between the vertices of two networks that preserves every edge connection, showing structural equivalence despite differing labels.",
+      "discipline": "mathematics",
+      "subtopic": "Graph Theory",
+      "difficulty": "graduate"
+    },
+    {
+      "id": "concept_math_prime_number",
+      "name": "Prime Number",
+      "definition": "An integer greater than one with no positive divisors other than one and itself, serving as an indivisible multiplicative building block.",
+      "discipline": "mathematics",
+      "subtopic": "Number Theory",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_math_hypergraph",
+      "name": "Hypergraph",
+      "definition": "A generalization of a graph in which a single connecting edge can join any number of vertices simultaneously rather than only pairs.",
+      "discipline": "mathematics",
+      "subtopic": "Combinatorics",
+      "difficulty": "advanced"
+    },
+
+    {
+      "id": "concept_cs_feedback_loop",
+      "name": "Feedback Loop",
+      "definition": "A circuit in which a system's output is routed back as input, either dampening deviation toward stability or amplifying change.",
+      "discipline": "computer-science",
+      "subtopic": "Systems & Control",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_cs_cache",
+      "name": "Cache",
+      "definition": "A small, rapid storage layer that keeps frequently accessed or recently computed data close at hand to avoid repeated costly retrieval.",
+      "discipline": "computer-science",
+      "subtopic": "Systems Architecture",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_cs_hash_function",
+      "name": "Hash Function",
+      "definition": "A deterministic mapping that compresses arbitrary input data into a fixed-size fingerprint useful for indexing or verifying integrity.",
+      "discipline": "computer-science",
+      "subtopic": "Algorithms & Cryptography",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_cs_garbage_collection",
+      "name": "Garbage Collection",
+      "definition": "Automatic reclamation of memory or resources that are no longer reachable from any active part of a running program.",
+      "discipline": "computer-science",
+      "subtopic": "Runtime Systems",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_cs_consensus_protocol",
+      "name": "Consensus Protocol",
+      "definition": "A procedure allowing independent, potentially unreliable nodes in a distributed network to agree on a single shared state or decision.",
+      "discipline": "computer-science",
+      "subtopic": "Distributed Systems",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_cs_heuristic",
+      "name": "Heuristic",
+      "definition": "A practical rule or shortcut that finds satisfactory solutions quickly when exhaustive search is infeasible, without guaranteeing optimality.",
+      "discipline": "computer-science",
+      "subtopic": "Problem Solving & Search",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_cs_version_branch",
+      "name": "Version Branch",
+      "definition": "An independent line of development forked from a shared historical snapshot, allowing parallel experimentation without erasing prior states.",
+      "discipline": "computer-science",
+      "subtopic": "Software Engineering",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_cs_compression",
+      "name": "Data Compression",
+      "definition": "Encoding information using fewer bits by exploiting statistical regularities, repetition, or perceptually imperceptible detail.",
+      "discipline": "computer-science",
+      "subtopic": "Information Theory",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_cs_deadlock",
+      "name": "Deadlock",
+      "definition": "A standstill in which two or more competing processes each wait indefinitely for a resource held by another member of the group.",
+      "discipline": "computer-science",
+      "subtopic": "Concurrency",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_cs_emergent_behavior",
+      "name": "Cellular Automaton",
+      "definition": "A grid of simple units updating by local neighbor rules that can generate intricate global patterns without central coordination.",
+      "discipline": "computer-science",
+      "subtopic": "Complex Adaptive Systems",
+      "difficulty": "advanced"
+    },
+
+    {
+      "id": "concept_bio_symbiosis",
+      "name": "Symbiosis",
+      "definition": "A close, prolonged biological interaction between two distinct species that may be mutually beneficial, neutral for one partner, or parasitic.",
+      "discipline": "biology",
+      "subtopic": "Ecology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_bio_homeostasis",
+      "name": "Homeostasis",
+      "definition": "The active self-regulation by which an organism maintains stable internal conditions despite fluctuations in its external environment.",
+      "discipline": "biology",
+      "subtopic": "Physiology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_bio_mycelial_network",
+      "name": "Mycelial Network",
+      "definition": "An underground web of fungal filaments that exchanges water, nutrients, and biochemical signals among plants and decomposing matter.",
+      "discipline": "biology",
+      "subtopic": "Mycology & Forest Ecology",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_bio_convergent_evolution",
+      "name": "Convergent Evolution",
+      "definition": "The independent emergence of similar traits or functional solutions in unrelated lineages adapting to comparable environmental pressures.",
+      "discipline": "biology",
+      "subtopic": "Evolutionary Biology",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_bio_bioluminescence",
+      "name": "Bioluminescence",
+      "definition": "The biochemical emission of visible light by living organisms for signaling, camouflage, predation, or mate attraction.",
+      "discipline": "biology",
+      "subtopic": "Biochemistry",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_bio_epigenetics",
+      "name": "Epigenetics",
+      "definition": "Heritable or persistent changes in gene expression caused by chemical tags or chromatin organization without altering the underlying DNA sequence.",
+      "discipline": "biology",
+      "subtopic": "Molecular Genetics",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_bio_dormancy",
+      "name": "Biological Dormancy",
+      "definition": "A reversible pause in growth and metabolic activity that lets seeds, spores, or organisms survive unfavorable conditions until viable cues return.",
+      "discipline": "biology",
+      "subtopic": "Life Cycles & Adaptation",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_bio_quorum_sensing",
+      "name": "Quorum Sensing",
+      "definition": "A chemical signaling mechanism by which bacteria detect population density and coordinate collective behaviors once a threshold is crossed.",
+      "discipline": "biology",
+      "subtopic": "Microbiology",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_bio_biomimicry",
+      "name": "Biomimicry",
+      "definition": "Translating structures, materials, or strategies evolved in living organisms into human engineering and design solutions.",
+      "discipline": "biology",
+      "subtopic": "Functional Morphology",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_bio_keystone_species",
+      "name": "Keystone Species",
+      "definition": "An organism whose ecological role has a disproportionately large effect on community structure relative to its abundance.",
+      "discipline": "biology",
+      "subtopic": "Ecosystem Dynamics",
+      "difficulty": "foundational"
+    },
+
+    {
+      "id": "concept_eng_lever",
+      "name": "Lever",
+      "definition": "A rigid bar pivoting on a fulcrum that trades distance for force, multiplying mechanical advantage across a load.",
+      "discipline": "engineering",
+      "subtopic": "Classical Mechanics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_eng_tensegrity",
+      "name": "Tensegrity",
+      "definition": "A structural principle in which isolated compression struts float inside a continuous network of tensioned cables, achieving high strength-to-weight stability.",
+      "discipline": "engineering",
+      "subtopic": "Structural Design",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_eng_damper",
+      "name": "Harmonic Damper",
+      "definition": "A mechanism that dissipates kinetic energy from oscillations to prevent destructive resonance in bridges, buildings, or machinery.",
+      "discipline": "engineering",
+      "subtopic": "Vibration Control",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_eng_redundancy",
+      "name": "Redundancy",
+      "definition": "The intentional inclusion of duplicate or fallback components so a critical system continues functioning if one part fails.",
+      "discipline": "engineering",
+      "subtopic": "Reliability Engineering",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_eng_heat_exchanger",
+      "name": "Countercurrent Heat Exchanger",
+      "definition": "A device in which two fluids flow in opposite directions across a conductive barrier to transfer thermal energy with high efficiency.",
+      "discipline": "engineering",
+      "subtopic": "Thermal Systems",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_eng_hydrofoil",
+      "name": "Hydrofoil",
+      "definition": "An underwater lifting wing mounted beneath a hull that raises a vessel above the water surface at speed to sharply reduce hydrodynamic drag.",
+      "discipline": "engineering",
+      "subtopic": "Marine Engineering",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_eng_flywheel",
+      "name": "Flywheel",
+      "definition": "A heavy rotating disc that stores mechanical energy as rotational inertia, smoothing intermittent power delivery.",
+      "discipline": "engineering",
+      "subtopic": "Energy Storage",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_eng_capillary_action",
+      "name": "Capillary Action",
+      "definition": "The spontaneous movement of a liquid through narrow pores or channels driven by surface tension and adhesion, even against gravity.",
+      "discipline": "engineering",
+      "subtopic": "Microfluidics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_eng_sacrificial_anode",
+      "name": "Sacrificial Anode",
+      "definition": "A more chemically reactive metal attached to a hull or pipeline so it corrodes preferentially, preserving the primary structure.",
+      "discipline": "engineering",
+      "subtopic": "Materials Protection",
+      "difficulty": "specialized"
+    },
+    {
+      "id": "concept_eng_tolerance_stack",
+      "name": "Tolerance Stack-Up",
+      "definition": "The cumulative geometric variation produced when multiple manufactured parts—each slightly imperfect within allowed limits—are assembled together.",
+      "discipline": "engineering",
+      "subtopic": "Precision Manufacturing",
+      "difficulty": "advanced"
+    },
+
+    {
+      "id": "concept_mus_counterpoint",
+      "name": "Counterpoint",
+      "definition": "The weaving of two or more rhythmically and melodically independent musical lines that remain harmonically coherent when heard together.",
+      "discipline": "music",
+      "subtopic": "Composition",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_mus_syncopation",
+      "name": "Syncopation",
+      "definition": "Deliberate rhythmic emphasis placed on normally unaccented beats or subdivisions, creating forward momentum through disrupted expectation.",
+      "discipline": "music",
+      "subtopic": "Rhythm & Meter",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_mus_overtone_series",
+      "name": "Overtone Series",
+      "definition": "The natural sequence of higher-frequency harmonics vibrating simultaneously above a fundamental pitch, shaping both consonance and tone color.",
+      "discipline": "music",
+      "subtopic": "Acoustics & Harmony",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_mus_polyrhythm",
+      "name": "Polyrhythm",
+      "definition": "The simultaneous sounding of two or more contrasting rhythmic groupings whose cycles align only periodically across larger spans.",
+      "discipline": "music",
+      "subtopic": "Temporal Structure",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_mus_leitmotif",
+      "name": "Leitmotif",
+      "definition": "A recurring short musical phrase associated with a character, idea, or place that evolves in harmony or orchestration as context shifts.",
+      "discipline": "music",
+      "subtopic": "Musical Narrative",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_mus_timbre",
+      "name": "Timbre",
+      "definition": "The perceived tonal character that distinguishes two instruments playing the exact same pitch at the exact same loudness.",
+      "discipline": "music",
+      "subtopic": "Psychoacoustics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_mus_cadence",
+      "name": "Cadence",
+      "definition": "A harmonic or melodic formula that creates a sense of punctuation, suspension, or resolution at the end of a musical phrase.",
+      "discipline": "music",
+      "subtopic": "Harmonic Syntax",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_mus_microtonality",
+      "name": "Microtonality",
+      "definition": "The use of pitch intervals smaller than the standard Western semitone, unlocking harmonic shades and expressive inflections outside equal temperament.",
+      "discipline": "music",
+      "subtopic": "Tuning Systems",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_mus_improvisation",
+      "name": "Improvisation",
+      "definition": "Real-time musical creation guided by shared constraints, active listening, and internalized vocabulary rather than fixed notation.",
+      "discipline": "music",
+      "subtopic": "Performance Practice",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_mus_rest",
+      "name": "Acoustic Silence",
+      "definition": "Intentional absence of sound used as a structural element that frames surrounding notes, heightens tension, and invites anticipation.",
+      "discipline": "music",
+      "subtopic": "Perceptual Space",
+      "difficulty": "foundational"
+    },
+
+    {
+      "id": "concept_phil_falsifiability",
+      "name": "Falsifiability",
+      "definition": "The capacity of a hypothesis or claim to be proven false by a conceivable observation or experiment.",
+      "discipline": "philosophy",
+      "subtopic": "Philosophy of Science",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phil_thought_experiment",
+      "name": "Thought Experiment",
+      "definition": "An imagined scenario constructed to isolate principles, test conceptual boundaries, and explore logical consequences without physical apparatus.",
+      "discipline": "philosophy",
+      "subtopic": "Epistemology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phil_ship_of_theseus",
+      "name": "Ship of Theseus",
+      "definition": "A classical puzzle asking whether an object remains the same entity after every one of its physical components has been gradually replaced.",
+      "discipline": "philosophy",
+      "subtopic": "Metaphysics & Identity",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phil_occams_razor",
+      "name": "Occam's Razor",
+      "definition": "A methodological heuristic favoring the explanation that requires the fewest unwarranted assumptions among competing accounts of the same evidence.",
+      "discipline": "philosophy",
+      "subtopic": "Methodological Heuristics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phil_paradigm_shift",
+      "name": "Paradigm Shift",
+      "definition": "A fundamental reorganization of the core assumptions, questions, and methods within a scientific discipline when anomalies accumulate.",
+      "discipline": "philosophy",
+      "subtopic": "History of Science",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phil_phenomenology",
+      "name": "Phenomenology",
+      "definition": "Systematic inquiry into the structures of first-person lived experience and how phenomena appear to consciousness.",
+      "discipline": "philosophy",
+      "subtopic": "Philosophy of Mind",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_phil_counterfactual",
+      "name": "Counterfactual",
+      "definition": "A conditional statement examining what would have occurred had a past condition or action been different from what actually happened.",
+      "discipline": "philosophy",
+      "subtopic": "Logic & Causation",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_phil_epistemic_humility",
+      "name": "Epistemic Humility",
+      "definition": "An intellectual stance recognizing the limits of one's current knowledge and treating evidence-based revision as a strength rather than a defeat.",
+      "discipline": "philosophy",
+      "subtopic": "Virtue Epistemology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_phil_emergence",
+      "name": "Emergence",
+      "definition": "The arising of novel system-level properties or behaviors from interactions among parts that none of the individual parts possess alone.",
+      "discipline": "philosophy",
+      "subtopic": "Ontology",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_phil_hermeneutic_circle",
+      "name": "Hermeneutic Circle",
+      "definition": "The interpretive dynamic in which understanding a whole text or system depends on its parts, while understanding each part depends on the whole.",
+      "discipline": "philosophy",
+      "subtopic": "Theory of Interpretation",
+      "difficulty": "graduate"
+    },
+
+    {
+      "id": "concept_lang_metaphor",
+      "name": "Metaphor",
+      "definition": "Understanding or describing one conceptual domain in terms of another, transferring structure and intuition across unfamiliar territory.",
+      "discipline": "language",
+      "subtopic": "Semantics & Cognition",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_lang_etymology",
+      "name": "Etymology",
+      "definition": "The historical lineage of a word's form and shifting meanings across languages, cultures, and eras.",
+      "discipline": "language",
+      "subtopic": "Historical Linguistics",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_lang_creole",
+      "name": "Creole Genesis",
+      "definition": "The emergence of a full, grammatically rich native language from sustained contact among speakers of distinct parent languages.",
+      "discipline": "language",
+      "subtopic": "Sociolinguistics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_lang_pragmatics",
+      "name": "Pragmatics",
+      "definition": "How shared context, social convention, and speaker intention shape what an utterance conveys beyond its literal dictionary meaning.",
+      "discipline": "language",
+      "subtopic": "Discourse Analysis",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_lang_lexical_gap",
+      "name": "Lexical Gap",
+      "definition": "A recognizable experience, object, or distinction that has no concise single word in a given language, revealing where vocabulary has not yet crystallized.",
+      "discipline": "language",
+      "subtopic": "Lexical Semantics",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_lang_phonetic_drift",
+      "name": "Phonetic Drift",
+      "definition": "Gradual, systematic shifts in pronunciation over generations that slowly divide a single speech community into distinct dialects or languages.",
+      "discipline": "language",
+      "subtopic": "Phonology",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "concept_lang_palimpsest",
+      "name": "Palimpsest",
+      "definition": "A manuscript or artifact scraped clean and reused, yet still bearing faint traces of the earlier writing beneath the newer layer.",
+      "discipline": "language",
+      "subtopic": "Textual History",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_lang_polysemy",
+      "name": "Polysemy",
+      "definition": "The capacity of a single word or symbol to carry multiple distinct yet historically or conceptually related meanings.",
+      "discipline": "language",
+      "subtopic": "Lexicology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_lang_code_switching",
+      "name": "Code-Switching",
+      "definition": "Fluidly alternating between languages, dialects, or registers within a conversation to express nuance, identity, or context.",
+      "discipline": "language",
+      "subtopic": "Multilingualism",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_lang_semiotic_sign",
+      "name": "Semiotic Sign",
+      "definition": "Any perceptible form—word, gesture, icon, or trace—that stands for something else to an interpreter within a system of conventions.",
+      "discipline": "language",
+      "subtopic": "Semiotics",
+      "difficulty": "advanced"
+    },
+
+    {
+      "id": "concept_art_negative_space",
+      "name": "Negative Space",
+      "definition": "The unoccupied area surrounding and intersecting a subject, actively shaping proportion, focus, and visual balance.",
+      "discipline": "art-design",
+      "subtopic": "Composition",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_art_chiaroscuro",
+      "name": "Chiaroscuro",
+      "definition": "Strong, deliberate contrast between illuminated surfaces and deep shadow used to sculpt volume and emotional drama.",
+      "discipline": "art-design",
+      "subtopic": "Light & Shadow",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_art_affordance",
+      "name": "Affordance",
+      "definition": "A perceptible property of an object or interface that signals what actions it invites—such as a handle inviting pulling or a dial inviting turning.",
+      "discipline": "art-design",
+      "subtopic": "Interaction Design",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_art_patina",
+      "name": "Patina",
+      "definition": "Surface sheen or oxidation accumulated through age, weather, and human touch that records an object's history rather than diminishing it.",
+      "discipline": "art-design",
+      "subtopic": "Materiality & Time",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_art_perspective",
+      "name": "Linear Perspective",
+      "definition": "A geometric projection technique translating three-dimensional depth onto a flat plane via converging sightlines toward vanishing points.",
+      "discipline": "art-design",
+      "subtopic": "Spatial Representation",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_art_kintsugi",
+      "name": "Kintsugi",
+      "definition": "The Japanese craft of repairing broken pottery with lacquer dusted in gold, treating fracture and repair as part of the vessel's lineage.",
+      "discipline": "art-design",
+      "subtopic": "Craft & Repair",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_art_modular_grid",
+      "name": "Modular Grid",
+      "definition": "An underlying matrix of recurring horizontal and vertical intervals that creates rhythm and visual coherence across complex layouts.",
+      "discipline": "art-design",
+      "subtopic": "Graphic Systems",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_art_trompe_loeil",
+      "name": "Trompe-l'oeil",
+      "definition": "A pictorial technique that exploits optical cues to persuade the eye that a flat painted surface contains real three-dimensional depth.",
+      "discipline": "art-design",
+      "subtopic": "Visual Illusion",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_art_wayfinding",
+      "name": "Wayfinding",
+      "definition": "The spatial cues, landmarks, and signage systems that help people orient themselves and navigate unfamiliar environments without confusion.",
+      "discipline": "art-design",
+      "subtopic": "Environmental Design",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_art_kinetic_sculpture",
+      "name": "Kinetic Sculpture",
+      "definition": "Three-dimensional artwork engineered to move through air currents, gravity, touch, or motors so time and motion become part of its form.",
+      "discipline": "art-design",
+      "subtopic": "Spatial Motion",
+      "difficulty": "advanced"
+    },
+
+    {
+      "id": "concept_hum_serendipity",
+      "name": "Serendipity",
+      "definition": "The conjunction of an unexpected encounter with a prepared, observant mind capable of noticing significance in what was not sought.",
+      "discipline": "human-experience",
+      "subtopic": "Discovery & Attention",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_nostalgia",
+      "name": "Nostalgia",
+      "definition": "A bittersweet emotional longing for an earlier time or place that blends sensory memory with present reflection.",
+      "discipline": "human-experience",
+      "subtopic": "Memory & Emotion",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_liminality",
+      "name": "Liminality",
+      "definition": "The ambiguous threshold state between a structure that has ended and a new role or identity that has not yet fully formed.",
+      "discipline": "human-experience",
+      "subtopic": "Transitions & Anthropology",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "concept_hum_cognitive_dissonance",
+      "name": "Cognitive Dissonance",
+      "definition": "The mental discomfort experienced when holding two conflicting beliefs, values, or observations simultaneously.",
+      "discipline": "human-experience",
+      "subtopic": "Psychology",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_shared_silence",
+      "name": "Shared Silence",
+      "definition": "Comfortable quiet held between two or more people in which presence, trust, or contemplation communicates without speech.",
+      "discipline": "human-experience",
+      "subtopic": "Social Presence",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_flow_state",
+      "name": "Flow State",
+      "definition": "Deep, effortless absorption in an activity where challenge closely matches skill and self-consciousness recedes.",
+      "discipline": "human-experience",
+      "subtopic": "Attention & Mastery",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_muscle_memory",
+      "name": "Procedural Memory",
+      "definition": "Embodied skill consolidated through repetition so complex motor or cognitive sequences execute smoothly without deliberate step-by-step recall.",
+      "discipline": "human-experience",
+      "subtopic": "Embodied Cognition",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_ritual",
+      "name": "Ritual",
+      "definition": "A recurring symbolic sequence of actions that marks transitions, anchors community identity, or focuses collective attention.",
+      "discipline": "human-experience",
+      "subtopic": "Culture & Meaning",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_beginners_mind",
+      "name": "Beginner's Mind",
+      "definition": "Approaching a familiar subject with openness and curiosity, temporarily suspending expert assumptions to see overlooked possibilities.",
+      "discipline": "human-experience",
+      "subtopic": "Learning & Perception",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "concept_hum_delayed_relevance",
+      "name": "Delayed Relevance",
+      "definition": "The phenomenon in which an observation, tool, or failed prototype appears unremarkable until a later context supplies the problem it solves.",
+      "discipline": "human-experience",
+      "subtopic": "Creative Incubation",
+      "difficulty": "intermediate",
+      "uncertainty": "fringe"
+    }
+  ]
+}

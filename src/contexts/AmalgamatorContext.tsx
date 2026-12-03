@@ -1,0 +1,617 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  buildConceptCatalog,
+  createUserProposedConcept,
+  getAllAvailableConcepts,
+} from "@/modules/concept-banks";
+import { SAILBOAT_CONCEPT_LIST } from "@/modules/demo/sailboat";
+import {
+  generateFocusEncounter,
+  generateRandomEncounter,
+} from "@/modules/encounters";
+import {
+  getEvaluationsForVersion,
+  getLatestEvaluationForVersion,
+  recordEvaluation,
+} from "@/modules/evaluations";
+import {
+  branchConfigurationByAccretion,
+  createRootEncounter,
+  generateStableId,
+  getAmalgamationVersions,
+  getVersionAncestry,
+} from "@/modules/lineage";
+import { deriveParticipationMetrics } from "@/modules/metrics";
+import {
+  clearLocalUniverseState,
+  exportUniverseJson,
+  importUniverseJson,
+  loadLocalUniverseState,
+  saveLocalUniverseState,
+} from "@/modules/persistence";
+import type {
+  Amalgamation,
+  AmalgamationVersion,
+  Concept,
+  ConstituentRole,
+  DerivedParticipationMetrics,
+  DifficultyTier,
+  DisciplineId,
+  Evaluation,
+  EvaluationClassification,
+  IntellectualEvent,
+  LocalUniverseState,
+  ProposedNextAction,
+} from "@/modules/types";
+
+export interface AmalgamatorContextValue {
+  state: LocalUniverseState;
+  catalog: Map<string, Concept>;
+  allConcepts: Concept[];
+  activeAmalgamation: Amalgamation | null;
+  activeVersion: AmalgamationVersion | null;
+  activeAmalgamationVersions: AmalgamationVersion[];
+  activeAncestry: AmalgamationVersion[];
+  activeVersionEvaluations: Evaluation[];
+  activeLatestEvaluation: Evaluation | undefined;
+  metrics: DerivedParticipationMetrics;
+  storageWarning: string | null;
+  startRandomEncounter: () => AmalgamationVersion;
+  startFocusEncounter: (
+    discipline: DisciplineId,
+    preferCrossDisciplinary?: boolean
+  ) => AmalgamationVersion;
+  inspectConcept: (conceptId: string) => void;
+  submitEvaluation: (input: {
+    classification: EvaluationClassification;
+    proposedAction?: ProposedNextAction;
+    confidence?: number;
+    rationale?: string;
+  }) => Evaluation | null;
+  accreteExistingConcept: (input: {
+    conceptId: string;
+    role?: ConstituentRole;
+    rationale?: string;
+  }) => AmalgamationVersion | null;
+  accreteCustomConcept: (input: {
+    name: string;
+    definition: string;
+    discipline?: DisciplineId;
+    subtopic?: string;
+    difficulty?: DifficultyTier;
+    role?: ConstituentRole;
+    rationale?: string;
+  }) => { concept: Concept; version: AmalgamationVersion } | null;
+  selectEncounter: (amalgamationId: string, versionId?: string) => void;
+  exportLocalHistory: () => string;
+  importLocalHistory: (jsonText: string) => void;
+  resetLocalHistory: () => void;
+}
+
+const AmalgamatorContext = createContext<AmalgamatorContextValue | null>(null);
+
+export function AmalgamatorProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [state, setState] = useState<LocalUniverseState>(() => {
+    const loaded = loadLocalUniverseState();
+    // If the user has never initiated an encounter yet, seed an initial random
+    // encounter cleanly on first boot so the stage is immediately welcoming,
+    // without fabricating any evaluations.
+    if (loaded.amalgamations.length === 0) {
+      const available = getAllAvailableConcepts(loaded.customConcepts);
+      const pair = generateRandomEncounter(available);
+      const now = new Date().toISOString();
+      const { amalgamation, version } = createRootEncounter({
+        conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
+        mode: "random",
+        universeId: loaded.universeId,
+        now,
+      });
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: loaded.universeId,
+        type: "encounter_created",
+        timestamp: now,
+        amalgamationId: amalgamation.id,
+        versionId: version.id,
+        metadata: { mode: "random", initialBoot: true },
+      };
+      return {
+        ...loaded,
+        amalgamations: [amalgamation],
+        versions: [version],
+        events: [event],
+        activeAmalgamationId: amalgamation.id,
+        activeVersionId: version.id,
+        updatedAt: now,
+      };
+    }
+    return loaded;
+  });
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    const ok = saveLocalUniverseState(state);
+    setStorageWarning(
+      ok
+        ? null
+        : "Local browser storage is unavailable or full. Your session remains active in memory—export a JSON backup from History to preserve your work."
+    );
+  }, [state]);
+
+  const catalog = useMemo(
+    () => buildConceptCatalog(state.customConcepts, SAILBOAT_CONCEPT_LIST),
+    [state.customConcepts]
+  );
+
+  const allConcepts = useMemo(
+    () => getAllAvailableConcepts(state.customConcepts),
+    [state.customConcepts]
+  );
+
+  const activeAmalgamation = useMemo(() => {
+    if (!state.activeAmalgamationId) return null;
+    return (
+      state.amalgamations.find((a) => a.id === state.activeAmalgamationId) ??
+      null
+    );
+  }, [state.amalgamations, state.activeAmalgamationId]);
+
+  const activeVersion = useMemo(() => {
+    if (!state.activeVersionId) return null;
+    return state.versions.find((v) => v.id === state.activeVersionId) ?? null;
+  }, [state.versions, state.activeVersionId]);
+
+  const activeAmalgamationVersions = useMemo(() => {
+    if (!activeAmalgamation) return [];
+    return getAmalgamationVersions(activeAmalgamation.id, state.versions);
+  }, [activeAmalgamation, state.versions]);
+
+  const activeAncestry = useMemo(() => {
+    if (!activeVersion) return [];
+    return getVersionAncestry(activeVersion.id, state.versions);
+  }, [activeVersion, state.versions]);
+
+  const activeVersionEvaluations = useMemo(() => {
+    if (!activeVersion) return [];
+    return getEvaluationsForVersion(activeVersion.id, state.evaluations);
+  }, [activeVersion, state.evaluations]);
+
+  const activeLatestEvaluation = useMemo(() => {
+    if (!activeVersion) return undefined;
+    return getLatestEvaluationForVersion(activeVersion.id, state.evaluations);
+  }, [activeVersion, state.evaluations]);
+
+  const metrics = useMemo(
+    () => deriveParticipationMetrics(state, SAILBOAT_CONCEPT_LIST),
+    [state]
+  );
+
+  const startRandomEncounter = useCallback(() => {
+    const previousKey = activeVersion?.canonicalConceptKey ?? null;
+    const pair = generateRandomEncounter(allConcepts, {
+      previousCanonicalKey: previousKey,
+    });
+    const now = new Date().toISOString();
+    const { amalgamation, version } = createRootEncounter({
+      conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
+      mode: "random",
+      universeId: state.universeId,
+      now,
+    });
+
+    const event: IntellectualEvent = {
+      id: generateStableId("evt"),
+      universeId: state.universeId,
+      type: "encounter_created",
+      timestamp: now,
+      amalgamationId: amalgamation.id,
+      versionId: version.id,
+      metadata: { mode: "random" },
+    };
+
+    setState((prev) => ({
+      ...prev,
+      amalgamations: [amalgamation, ...prev.amalgamations],
+      versions: [...prev.versions, version],
+      events: [...prev.events, event],
+      activeAmalgamationId: amalgamation.id,
+      activeVersionId: version.id,
+      updatedAt: now,
+    }));
+
+    return version;
+  }, [allConcepts, activeVersion?.canonicalConceptKey, state.universeId]);
+
+  const startFocusEncounter = useCallback(
+    (discipline: DisciplineId, preferCrossDisciplinary = false) => {
+      const previousKey = activeVersion?.canonicalConceptKey ?? null;
+      const pair = generateFocusEncounter(allConcepts, discipline, {
+        previousCanonicalKey: previousKey,
+        preferCrossDisciplinary,
+      });
+      const now = new Date().toISOString();
+      const { amalgamation, version } = createRootEncounter({
+        conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
+        mode: "focus",
+        focusDiscipline: discipline,
+        anchoredConceptId: pair.anchoredConceptId,
+        universeId: state.universeId,
+        now,
+      });
+
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "encounter_created",
+        timestamp: now,
+        amalgamationId: amalgamation.id,
+        versionId: version.id,
+        discipline,
+        metadata: { mode: "focus", preferCrossDisciplinary },
+      };
+
+      setState((prev) => ({
+        ...prev,
+        amalgamations: [amalgamation, ...prev.amalgamations],
+        versions: [...prev.versions, version],
+        events: [...prev.events, event],
+        activeAmalgamationId: amalgamation.id,
+        activeVersionId: version.id,
+        updatedAt: now,
+      }));
+
+      return version;
+    },
+    [allConcepts, activeVersion?.canonicalConceptKey, state.universeId]
+  );
+
+  const inspectConcept = useCallback(
+    (conceptId: string) => {
+      const concept = catalog.get(conceptId);
+      if (!concept || concept.source === "demo") return;
+
+      setState((prev) => {
+        const alreadyInvestigated =
+          prev.investigatedConceptIds.includes(conceptId);
+        const now = new Date().toISOString();
+        const event: IntellectualEvent = {
+          id: generateStableId("evt"),
+          universeId: prev.universeId,
+          type: "concept_investigated",
+          timestamp: now,
+          conceptId,
+          discipline: concept.discipline,
+          amalgamationId: prev.activeAmalgamationId ?? undefined,
+          versionId: prev.activeVersionId ?? undefined,
+        };
+
+        return {
+          ...prev,
+          investigatedConceptIds: alreadyInvestigated
+            ? prev.investigatedConceptIds
+            : [...prev.investigatedConceptIds, conceptId],
+          events: alreadyInvestigated ? prev.events : [...prev.events, event],
+          updatedAt: now,
+        };
+      });
+    },
+    [catalog]
+  );
+
+  const submitEvaluation = useCallback(
+    (input: {
+      classification: EvaluationClassification;
+      proposedAction?: ProposedNextAction;
+      confidence?: number;
+      rationale?: string;
+    }) => {
+      if (!activeAmalgamation || !activeVersion) return null;
+
+      const now = new Date().toISOString();
+      const created = recordEvaluation({
+        amalgamationId: activeAmalgamation.id,
+        versionId: activeVersion.id,
+        classification: input.classification,
+        proposedAction: input.proposedAction,
+        confidence: input.confidence,
+        rationale: input.rationale,
+        existingEvaluations: state.evaluations,
+        universeId: state.universeId,
+        now,
+      });
+
+      const newEvents: IntellectualEvent[] = [
+        {
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "evaluation_recorded",
+          timestamp: now,
+          amalgamationId: activeAmalgamation.id,
+          versionId: activeVersion.id,
+          evaluationId: created.id,
+          metadata: {
+            classification: created.classification,
+            hasRationale: Boolean(created.rationale),
+          },
+        },
+      ];
+
+      if (created.isPositionChange) {
+        newEvents.push({
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "position_changed",
+          timestamp: now,
+          amalgamationId: activeAmalgamation.id,
+          versionId: activeVersion.id,
+          evaluationId: created.id,
+          metadata: {
+            from: created.previousClassification ?? "",
+            to: created.classification,
+            hasRationale: Boolean(created.rationale),
+          },
+        });
+      }
+
+      setState((prev) => ({
+        ...prev,
+        evaluations: [...prev.evaluations, created],
+        amalgamations: prev.amalgamations.map((a) =>
+          a.id === activeAmalgamation.id ? { ...a, updatedAt: now } : a
+        ),
+        events: [...prev.events, ...newEvents],
+        updatedAt: now,
+      }));
+
+      return created;
+    },
+    [activeAmalgamation, activeVersion, state.evaluations, state.universeId]
+  );
+
+  const accreteExistingConcept = useCallback(
+    (input: {
+      conceptId: string;
+      role?: ConstituentRole;
+      rationale?: string;
+    }) => {
+      if (!activeAmalgamation || !activeVersion) return null;
+      const now = new Date().toISOString();
+
+      const existingInAmalgamation = getAmalgamationVersions(
+        activeAmalgamation.id,
+        state.versions
+      );
+
+      const branched = branchConfigurationByAccretion({
+        parentVersion: activeVersion,
+        existingVersionsInAmalgamation: existingInAmalgamation,
+        addedConceptId: input.conceptId,
+        role: input.role,
+        rationale: input.rationale,
+        now,
+      });
+
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "accretion_branched",
+        timestamp: now,
+        amalgamationId: activeAmalgamation.id,
+        versionId: branched.id,
+        conceptId: input.conceptId,
+        metadata: {
+          parentVersionId: activeVersion.id,
+          role: input.role ?? "unspecified",
+        },
+      };
+
+      setState((prev) => ({
+        ...prev,
+        versions: [...prev.versions, branched],
+        amalgamations: prev.amalgamations.map((a) =>
+          a.id === activeAmalgamation.id ? { ...a, updatedAt: now } : a
+        ),
+        events: [...prev.events, event],
+        activeVersionId: branched.id,
+        updatedAt: now,
+      }));
+
+      return branched;
+    },
+    [activeAmalgamation, activeVersion, state.versions, state.universeId]
+  );
+
+  const accreteCustomConcept = useCallback(
+    (input: {
+      name: string;
+      definition: string;
+      discipline?: DisciplineId;
+      subtopic?: string;
+      difficulty?: DifficultyTier;
+      role?: ConstituentRole;
+      rationale?: string;
+    }) => {
+      if (!activeAmalgamation || !activeVersion) return null;
+      const now = new Date().toISOString();
+
+      const concept = createUserProposedConcept({
+        name: input.name,
+        definition: input.definition,
+        discipline: input.discipline ?? "custom",
+        subtopic: input.subtopic,
+        difficulty: input.difficulty,
+        createdAt: now,
+      });
+
+      const existingInAmalgamation = getAmalgamationVersions(
+        activeAmalgamation.id,
+        state.versions
+      );
+
+      const branched = branchConfigurationByAccretion({
+        parentVersion: activeVersion,
+        existingVersionsInAmalgamation: existingInAmalgamation,
+        addedConceptId: concept.id,
+        role: input.role,
+        rationale: input.rationale,
+        now,
+      });
+
+      const events: IntellectualEvent[] = [
+        {
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "concept_proposed",
+          timestamp: now,
+          conceptId: concept.id,
+          discipline: concept.discipline,
+          amalgamationId: activeAmalgamation.id,
+          versionId: branched.id,
+        },
+        {
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "concept_investigated",
+          timestamp: now,
+          conceptId: concept.id,
+          discipline: concept.discipline,
+          amalgamationId: activeAmalgamation.id,
+          versionId: branched.id,
+          metadata: { source: "authored_proposal" },
+        },
+        {
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "accretion_branched",
+          timestamp: now,
+          amalgamationId: activeAmalgamation.id,
+          versionId: branched.id,
+          conceptId: concept.id,
+          metadata: {
+            parentVersionId: activeVersion.id,
+            role: input.role ?? "unspecified",
+            customConcept: true,
+          },
+        },
+      ];
+
+      setState((prev) => ({
+        ...prev,
+        customConcepts: [concept, ...prev.customConcepts],
+        investigatedConceptIds: prev.investigatedConceptIds.includes(concept.id)
+          ? prev.investigatedConceptIds
+          : [...prev.investigatedConceptIds, concept.id],
+        versions: [...prev.versions, branched],
+        amalgamations: prev.amalgamations.map((a) =>
+          a.id === activeAmalgamation.id ? { ...a, updatedAt: now } : a
+        ),
+        events: [...prev.events, ...events],
+        activeVersionId: branched.id,
+        updatedAt: now,
+      }));
+
+      return { concept, version: branched };
+    },
+    [activeAmalgamation, activeVersion, state.versions, state.universeId]
+  );
+
+  const selectEncounter = useCallback(
+    (amalgamationId: string, versionId?: string) => {
+      setState((prev) => {
+        const target = prev.amalgamations.find((a) => a.id === amalgamationId);
+        if (!target) return prev;
+        const versions = getAmalgamationVersions(amalgamationId, prev.versions);
+        const resolvedVersion =
+          (versionId && versions.find((v) => v.id === versionId)) ||
+          versions[versions.length - 1] ||
+          null;
+        return {
+          ...prev,
+          activeAmalgamationId: target.id,
+          activeVersionId: resolvedVersion?.id ?? target.rootVersionId,
+        };
+      });
+    },
+    []
+  );
+
+  const exportLocalHistory = useCallback(
+    () => exportUniverseJson(state),
+    [state]
+  );
+
+  const importLocalHistory = useCallback((jsonText: string) => {
+    const imported = importUniverseJson(jsonText);
+    setState(imported);
+  }, []);
+
+  const resetLocalHistory = useCallback(() => {
+    const cleared = clearLocalUniverseState();
+    const available = getAllAvailableConcepts([]);
+    const pair = generateRandomEncounter(available);
+    const now = new Date().toISOString();
+    const { amalgamation, version } = createRootEncounter({
+      conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
+      mode: "random",
+      universeId: cleared.universeId,
+      now,
+    });
+    setState({
+      ...cleared,
+      amalgamations: [amalgamation],
+      versions: [version],
+      activeAmalgamationId: amalgamation.id,
+      activeVersionId: version.id,
+      updatedAt: now,
+    });
+  }, []);
+
+  const value: AmalgamatorContextValue = {
+    state,
+    catalog,
+    allConcepts,
+    activeAmalgamation,
+    activeVersion,
+    activeAmalgamationVersions,
+    activeAncestry,
+    activeVersionEvaluations,
+    activeLatestEvaluation,
+    metrics,
+    storageWarning,
+    startRandomEncounter,
+    startFocusEncounter,
+    inspectConcept,
+    submitEvaluation,
+    accreteExistingConcept,
+    accreteCustomConcept,
+    selectEncounter,
+    exportLocalHistory,
+    importLocalHistory,
+    resetLocalHistory,
+  };
+
+  return (
+    <AmalgamatorContext.Provider value={value}>
+      {children}
+    </AmalgamatorContext.Provider>
+  );
+}
+
+export function useAmalgamator() {
+  const ctx = useContext(AmalgamatorContext);
+  if (!ctx) {
+    throw new Error("useAmalgamator must be used within AmalgamatorProvider");
+  }
+  return ctx;
+}

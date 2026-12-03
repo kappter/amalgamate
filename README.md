@@ -31,10 +31,77 @@ A sail and a boat suggest a relationship. Wind supplies an enabling condition. R
 | [Roadmap](docs/ROADMAP.md) | Development milestones and acceptance criteria |
 | [Principles](docs/PRINCIPLES.md) | Thirteen working laws and open decisions |
 
-## First milestone: The First Encounter
-Build a minimal browser prototype that lets someone encounter two concepts, investigate their properties, evaluate their relationship, introduce another concept and preserve the history of that inquiry.
+---
+
+## Milestone 0: The First Encounter (Implemented on `milestone-0/first-encounter`)
+
+Milestone 0 is a self-contained, static browser application built with **TypeScript, React 19, Vite 7, Tailwind CSS v4, and Vitest**. It runs completely independently of any external server, database, authentication provider, or proprietary platform infrastructure, using versioned browser `localStorage` (`schemaVersion: 1`) with JSON export/import backup.
+
+### Module Structure
+
+```text
+src/
+  data/
+    seed-bank-v1.json          # 100 structured concepts across 10 disciplines (v1.0.0)
+  modules/
+    types.ts                   # Versioned hypergraph & persistence entities
+    concept-banks/             # Seed bank hydration, search, filtering, custom concept proposals
+    encounters/                # Random Mode & Focus Mode generators + automated tests
+    lineage/                   # Immutable configuration branching, canonical keys, ancestry + tests
+    evaluations/               # 5-category evaluation, revision history, position changes + tests
+    persistence/               # Validated localStorage repository, JSON export/import, reset
+    metrics/                   # Derived local counters (no universal score) + tests
+    demo/                      # Guided Sailboat Demonstration (Sail, Boat, Wind, optional roles)
+  contexts/                    # State orchestration & reduced-motion preference
+  components/                  # Accessible dark-celestial Observatory UI
+  pages/                       # Main Observatory workspace & base-path-safe 404 fallback
+docs/                          # Original design documents (preserved untouched)
+.github/workflows/
+  deploy-pages.yml             # PR verification + GitHub Pages deployment on merge to main
+```
+
+### Local Development & Testing
+
+**Prerequisites:** Node.js 20+ (22 LTS recommended) and `pnpm` (`10.18.0`).
+
+```bash
+# Install dependencies
+pnpm install --frozen-lockfile
+
+# Run local development server (defaults to http://localhost:5173/amalgamate/)
+pnpm dev
+
+# Optional: run locally at root "/" instead of "/amalgamate/"
+VITE_BASE_PATH=/ pnpm dev
+
+# Run TypeScript type check
+pnpm check
+
+# Run automated test suite (Vitest)
+pnpm test
+
+# Build production static bundle for GitHub Pages (/amalgamate/)
+pnpm build
+
+# Preview the built production bundle locally at http://localhost:4173/amalgamate/
+pnpm preview
+```
+
+### GitHub Pages Deployment
+
+The application is preconfigured in `vite.config.ts` and `src/App.tsx` for deployment under the `/amalgamate/` base path (`https://kappter.github.io/amalgamate/`).
+
+After reviewing and merging `milestone-0/first-encounter` into `main`:
+1. In GitHub repository **Settings → Pages**, set **Source** to **GitHub Actions**.
+2. `.github/workflows/deploy-pages.yml` automatically runs `pnpm check`, `pnpm test`, and `pnpm build` (with `VITE_BASE_PATH=/amalgamate/`), adds a `404.html` SPA fallback, and publishes `dist/` to GitHub Pages.
+
+### External Services & Runtime Requirements
+
+- **Manus-specific dependencies:** None. All platform plugins, server stubs, database connectors, and runtime scripts have been omitted.
+- **Required backend/API credentials:** None. All state persists locally in browser `localStorage` and can be exported/imported as JSON.
+- **Optional external service:** `index.html` links to Google Fonts (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`) for typography enhancement; when offline or blocked, CSS falls back cleanly to system serif, sans-serif, and monospace stacks with zero functional impact.
 
 ## Status
-Foundational design draft, December 2, 2026. No application implementation is claimed. Thresholds, badge names, technology choices and research protocols are proposals pending testing. No license has yet been selected.
+Milestone 0 prototype implemented on branch `milestone-0/first-encounter` for code review. Thresholds, badge names, technology choices and research protocols in `/docs` remain proposals pending testing. No license has yet been selected.
 
 **Embrace the random. Investigate the relationship. Preserve the journey.**

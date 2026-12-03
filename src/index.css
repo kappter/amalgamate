@@ -1,0 +1,190 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", Georgia, Cambria, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root,
+.dark {
+  --radius: 0.75rem;
+  --background: #070b14;
+  --foreground: #eef2f9;
+  --card: #0e1526;
+  --card-foreground: #eef2f9;
+  --popover: #0e1526;
+  --popover-foreground: #eef2f9;
+  --primary: #e5b567;
+  --primary-foreground: #090d16;
+  --secondary: #151f36;
+  --secondary-foreground: #dce4f2;
+  --muted: #131c31;
+  --muted-foreground: #93a4be;
+  --accent: #1a2744;
+  --accent-foreground: #f8fafc;
+  --destructive: #ef6461;
+  --destructive-foreground: #fff5f5;
+  --border: rgba(148, 163, 184, 0.16);
+  --input: rgba(148, 163, 184, 0.22);
+  --ring: #e5b567;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/70;
+  }
+  html {
+    color-scheme: dark;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(ellipse 80% 55% at 50% -10%, rgba(56, 189, 248, 0.08), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 85% 15%, rgba(229, 181, 103, 0.06), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 15% 85%, rgba(167, 139, 250, 0.06), transparent 65%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [type="button"]:not(:disabled),
+  [type="submit"]:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    @apply cursor-pointer;
+  }
+  :focus-visible {
+    outline: 2px solid #e5b567;
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.font-mono-meta {
+  font-family: var(--font-mono);
+}
+
+/* Subtle celestial surface card */
+.celestial-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 24, 43, 0.88) 0%,
+    rgba(11, 17, 32, 0.92) 100%
+  );
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    0 18px 40px -24px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+}
+
+/* Restrained orbital animations */
+@keyframes orbit-drift-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes orbit-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse-starlight {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-orbit-drift {
+  animation: orbit-drift-slow 7.5s ease-in-out infinite;
+}
+
+.animate-orbit-ring {
+  animation: orbit-ring-spin 110s linear infinite;
+  transform-origin: center;
+}
+
+.animate-orbit-ring-reverse {
+  animation: orbit-ring-spin 150s linear infinite reverse;
+  transform-origin: center;
+}
+
+.animate-starlight-pulse {
+  animation: pulse-starlight 5s ease-in-out infinite;
+}
+
+/* Respect both OS reduced-motion and explicit in-app reduced-motion toggle */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-orbit-drift,
+  .animate-orbit-ring,
+  .animate-orbit-ring-reverse,
+  .animate-starlight-pulse {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html.reduced-motion {
+  scroll-behavior: auto;
+}
+
+.reduced-motion .animate-orbit-drift,
+.reduced-motion .animate-orbit-ring,
+.reduced-motion .animate-orbit-ring-reverse,
+.reduced-motion .animate-starlight-pulse {
+  animation: none !important;
+}
+
+.reduced-motion * {
+  transition-duration: 0.01ms !important;
+}
