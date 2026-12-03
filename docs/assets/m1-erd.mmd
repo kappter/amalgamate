@@ -1,0 +1,189 @@
+erDiagram
+    profiles {
+        uuid id PK
+        text display_name
+        text email
+        boolean is_anonymous
+        timestamptz upgraded_at
+    }
+    universes {
+        uuid id PK
+        text slug UK
+        text name
+        text visibility
+        text seed_bank_version
+        uuid owner_id FK
+    }
+    universe_memberships {
+        uuid id PK
+        uuid universe_id FK
+        uuid user_id FK
+        text role
+        timestamptz joined_at
+    }
+    invitations {
+        uuid id PK
+        uuid universe_id FK
+        text token_hash UK
+        text role
+        int max_uses
+        int uses_count
+        timestamptz expires_at
+    }
+    disciplines {
+        text id PK
+        text label
+        int sort_order
+    }
+    concept_banks {
+        uuid id PK
+        text slug
+        text version
+        uuid universe_id FK
+    }
+    concepts {
+        uuid id PK
+        text stable_key
+        uuid universe_id FK
+        text discipline_id FK
+        uuid concept_bank_id FK
+        text source_type
+    }
+    concept_versions {
+        uuid id PK
+        uuid concept_id FK
+        int version_number
+        text name
+        text definition
+    }
+    amalgamations {
+        uuid id PK
+        uuid universe_id FK
+        text root_canonical_key
+        text mode
+        boolean is_imported
+        timestamptz original_recorded_at
+        timestamptz server_recorded_at
+    }
+    amalgamation_versions {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_id FK
+        uuid parent_version_id FK
+        int version_number
+        text canonical_concept_key
+        boolean is_imported
+    }
+    amalgamation_constituents {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_version_id FK
+        uuid concept_id FK
+        text concept_stable_key
+        text role
+    }
+    encounter_events {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_id FK
+        uuid amalgamation_version_id FK
+        uuid user_id FK
+        timestamptz server_recorded_at
+    }
+    evaluations {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_version_id FK
+        uuid user_id FK
+        text canonical_concept_key
+        text assessment
+        int revision_number
+        boolean is_imported
+        timestamptz original_recorded_at
+        timestamptz server_recorded_at
+    }
+    pioneer_proposals {
+        uuid id PK
+        uuid universe_id FK
+        text canonical_concept_key
+        uuid amalgamation_version_id FK
+        uuid evaluation_id FK
+        uuid proposer_user_id FK
+        boolean is_verified_universe_first
+    }
+    conception_notes {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_version_id FK
+        uuid author_user_id FK
+        text visibility
+        text body
+        boolean is_imported
+    }
+    lineage_relationships {
+        uuid id PK
+        uuid universe_id FK
+        uuid parent_version_id FK
+        uuid child_version_id FK
+        text relation_type
+    }
+    activity_events {
+        uuid id PK
+        uuid universe_id FK
+        uuid actor_user_id FK
+        uuid target_user_id FK
+        text event_type
+        text canonical_concept_key
+        timestamptz server_recorded_at
+    }
+    notification_read_states {
+        uuid id PK
+        uuid universe_id FK
+        uuid activity_event_id FK
+        uuid user_id FK
+        timestamptz read_at
+    }
+    existence_evidence {
+        uuid id PK
+        uuid universe_id FK
+        uuid amalgamation_id FK
+        uuid amalgamation_version_id FK
+        uuid evaluation_id FK
+        uuid contributor_user_id FK
+        text canonical_concept_key
+        text artifact_name
+        text source_url
+        text thumbnail_url
+        text verification_status
+        timestamptz server_recorded_at
+    }
+    evidence_reports {
+        uuid id PK
+        uuid universe_id FK
+        uuid evidence_id FK
+        uuid reporter_user_id FK
+        text reason
+        timestamptz server_recorded_at
+    }
+
+    profiles ||--o{ universes : owns
+    profiles ||--o{ universe_memberships : joins
+    universes ||--o{ universe_memberships : has_members
+    universes ||--o{ invitations : issues
+    disciplines ||--o{ concepts : categorizes
+    concept_banks ||--o{ concepts : supplies
+    concepts ||--o{ concept_versions : versions
+    universes ||--o{ amalgamations : scopes
+    amalgamations ||--o{ amalgamation_versions : contains
+    amalgamation_versions ||--o{ amalgamation_constituents : includes
+    concepts ||--o{ amalgamation_constituents : referenced_by
+    amalgamation_versions ||--o{ encounter_events : encountered_in
+    amalgamation_versions ||--o{ evaluations : judged_by
+    evaluations ||--o| pioneer_proposals : verifies
+    amalgamation_versions ||--o{ conception_notes : annotated_with
+    amalgamation_versions ||--o{ lineage_relationships : branches_to
+    universes ||--o{ activity_events : records
+    activity_events ||--o{ notification_read_states : tracked_by
+    amalgamation_versions ||--o{ existence_evidence : evidenced_by
+    evaluations ||--o{ existence_evidence : cites
+    existence_evidence ||--o{ evidence_reports : flagged_by

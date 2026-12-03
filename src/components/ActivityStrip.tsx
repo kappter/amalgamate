@@ -2,19 +2,25 @@ import React from "react";
 import {
   BookMarked,
   GitBranch,
+  Globe2,
   Scale,
   Sparkles,
   User,
+  Users,
 } from "lucide-react";
+import type { SharedBuzzSummary } from "@/modules/supabase/types";
 import type { CanonicalActivitySummary } from "@/modules/types";
 
 interface ActivityStripProps {
   summary: CanonicalActivitySummary;
+  sharedBuzz?: SharedBuzzSummary | null;
+  sharedUniverseName?: string | null;
   onOpenInvestigation?: () => void;
   onOpenEvaluation?: () => void;
+  onOpenActivityCenter?: () => void;
 }
 
-function formatShortDate(iso?: string): string {
+function formatShortDate(iso?: string | null): string {
   if (!iso) return "";
   try {
     return new Date(iso).toLocaleDateString(undefined, {
@@ -27,50 +33,84 @@ function formatShortDate(iso?: string): string {
 }
 
 /**
- * Compact horizontal Activity Strip (D05, docs/THE_DANCE.md).
+ * Compact horizontal Activity Strip ("The Buzz", D05 + Workstream F).
  *
- * Communicates honest local activity surrounding this canonical configuration:
- * - Raw evaluation count vs distinct local participant count
- * - Conception notes and branch count
- * - Eligible local pioneer indicator (explicitly scoped to local universe; never
- *   claims worldwide priority and never reveals pre-vote distributions or synthetic consensus).
+ * - In Local Universe mode: displays honest local-only counts.
+ * - In Shared Universe mode: displays genuine shared universe participation counts
+ *   from PostgreSQL without revealing collective judgments until the caller has
+ *   evaluated independently (blind-until-evaluated).
  */
 export function ActivityStrip({
   summary,
+  sharedBuzz,
+  sharedUniverseName,
   onOpenInvestigation,
   onOpenEvaluation,
+  onOpenActivityCenter,
 }: ActivityStripProps) {
+  const isShared = Boolean(sharedUniverseName && sharedBuzz);
+
+  const evalCount = isShared
+    ? sharedBuzz!.totalEvaluationEvents
+    : summary.evaluationEventCount;
+  const participantCount = isShared
+    ? sharedBuzz!.distinctParticipants
+    : summary.distinctLocalParticipants;
+  const noteCount = isShared
+    ? Math.max(sharedBuzz!.visibleConceptionNotes, summary.conceptionNoteCount)
+    : summary.conceptionNoteCount;
+  const branchCount = isShared
+    ? Math.max(sharedBuzz!.distinctVersions, summary.branchCount)
+    : summary.branchCount;
+
   return (
     <div
       role="status"
-      aria-label="Local encounter activity strip"
+      aria-label={
+        isShared
+          ? "Shared universe activity strip"
+          : "Local encounter activity strip"
+      }
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-400/14 bg-slate-950/75 px-4 py-2.5 text-xs sm:px-5"
     >
-      {/* Left: Honest Local Counters */}
+      {/* Left: Honest Activity Counters */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        {/* Raw evaluation count vs distinct participants */}
         <button
           type="button"
           onClick={onOpenEvaluation}
           className="group inline-flex items-center gap-1.5 text-slate-300 transition-colors hover:text-amber-200"
-          title="Open Evaluation drawer — distinguishes raw evaluation events from distinct participants"
+          title={
+            isShared
+              ? "Genuine shared activity count. Collective evaluations remain hidden until you submit your own independent judgment."
+              : "Open Evaluation drawer — distinguishes raw evaluation events from distinct participants"
+          }
         >
           <Scale className="h-3.5 w-3.5 text-amber-300/90" />
           <span className="font-mono-meta font-medium text-slate-100">
-            {summary.evaluationEventCount}
+            {evalCount}
           </span>
           <span className="text-slate-400 group-hover:text-slate-200">
-            {summary.evaluationEventCount === 1 ? "evaluation" : "evaluations"}
+            {evalCount === 1 ? "evaluation" : "evaluations"}
           </span>
           <span className="text-slate-600" aria-hidden="true">
             ·
           </span>
           <span className="inline-flex items-center gap-1 text-slate-400">
-            <User className="h-3 w-3 text-slate-500" />
+            {isShared ? (
+              <Users className="h-3 w-3 text-sky-300/80" />
+            ) : (
+              <User className="h-3 w-3 text-slate-500" />
+            )}
             <span className="font-mono-meta text-slate-300">
-              {summary.distinctLocalParticipants}
+              {participantCount}
             </span>
-            <span>local</span>
+            <span>
+              {isShared
+                ? participantCount === 1
+                  ? "participant"
+                  : "participants"
+                : "local"}
+            </span>
           </span>
         </button>
 
@@ -82,16 +122,12 @@ export function ActivityStrip({
           title="Open Investigation & Conception Notes drawer"
         >
           <BookMarked className="h-3.5 w-3.5 text-sky-300/80" />
-          <span className="font-mono-meta text-slate-200">
-            {summary.conceptionNoteCount}
-          </span>
-          <span>
-            {summary.conceptionNoteCount === 1 ? "note" : "notes"}
-          </span>
+          <span className="font-mono-meta text-slate-200">{noteCount}</span>
+          <span>{noteCount === 1 ? "note" : "notes"}</span>
         </button>
 
         {/* Lineage branches */}
-        {summary.branchCount > 1 && (
+        {branchCount > 1 && (
           <button
             type="button"
             onClick={onOpenInvestigation}
@@ -99,15 +135,51 @@ export function ActivityStrip({
             title="View configuration lineage branches"
           >
             <GitBranch className="h-3.5 w-3.5 text-violet-300" />
-            <span className="font-mono-meta">{summary.branchCount}</span>
+            <span className="font-mono-meta">{branchCount}</span>
             <span>versions</span>
           </button>
         )}
       </div>
 
-      {/* Right: Pioneer Status & Honest Local Scope */}
+      {/* Right: Honest Pioneer & Universe Scope */}
       <div className="flex flex-wrap items-center gap-2">
-        {summary.hasExplicitPioneerProposal ? (
+        {isShared ? (
+          sharedBuzz!.hasVerifiedPioneer ? (
+            <span
+              title="A verified universe-first pioneer proposal is recorded transactionally for this configuration."
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-300/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
+            >
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              <span>
+                {sharedBuzz!.isCallerPioneer
+                  ? "Your verified pioneer proposal"
+                  : "Prior pioneer recorded"}
+                {sharedBuzz!.pioneerRecordedAt
+                  ? ` · ${formatShortDate(sharedBuzz!.pioneerRecordedAt)}`
+                  : ""}
+              </span>
+            </span>
+          ) : sharedBuzz!.totalEvaluationEvents === 0 ? (
+            <span
+              title="No evaluation has been recorded in this shared universe yet — an invitation for independent judgment."
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-300/8 px-2.5 py-0.5 text-[11px] font-medium text-amber-100"
+            >
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              <span>Unexamined in universe · Pioneer eligible</span>
+            </span>
+          ) : (
+            <span
+              title="Genuine activity exists in this universe; judgments stay hidden until you evaluate independently."
+              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-200"
+            >
+              <span>
+                {sharedBuzz!.callerHasEvaluated
+                  ? "Evaluated · Collective view unlocked"
+                  : "Evaluate independently to unlock breakdown"}
+              </span>
+            </span>
+          )
+        ) : summary.hasExplicitPioneerProposal ? (
           <span
             title="You recorded an explicit pioneer proposal in your local universe. Local timestamps do not establish worldwide originality."
             className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-300/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
@@ -137,12 +209,24 @@ export function ActivityStrip({
           </span>
         )}
 
-        <span
-          title="Milestone 0.1 runs locally in your browser without shared community consensus."
-          className="font-mono-meta rounded-md border border-slate-400/15 bg-slate-900/60 px-2 py-0.5 text-[10px] text-slate-400"
-        >
-          Local universe
-        </span>
+        {isShared ? (
+          <button
+            type="button"
+            onClick={onOpenActivityCenter}
+            className="font-mono-meta inline-flex items-center gap-1 rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-400/20"
+            title="Open Shared Activity Center"
+          >
+            <Globe2 className="h-3 w-3" />
+            <span className="max-w-[140px] truncate">{sharedUniverseName}</span>
+          </button>
+        ) : (
+          <span
+            title="Exploring privately in your browser's local universe."
+            className="font-mono-meta rounded-md border border-slate-400/15 bg-slate-900/60 px-2 py-0.5 text-[10px] text-slate-400"
+          >
+            Local universe
+          </span>
+        )}
       </div>
     </div>
   );

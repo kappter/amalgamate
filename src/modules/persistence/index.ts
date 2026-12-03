@@ -7,6 +7,9 @@ import {
   type ConceptionNote,
   type Evaluation,
   type EvaluationClassification,
+  type EvidencePreviewMetadata,
+  type EvidenceVerificationStatus,
+  type ExistenceEvidence,
   type IntellectualEvent,
   type LocalUniverseState,
 } from "../types";
@@ -110,6 +113,24 @@ function isValidConceptionNote(value: unknown): value is ConceptionNote {
   );
 }
 
+function isValidEvidence(value: unknown): value is ExistenceEvidence {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.amalgamationId === "string" &&
+    typeof value.versionId === "string" &&
+    typeof value.canonicalConceptKey === "string" &&
+    typeof value.artifactName === "string" &&
+    value.artifactName.trim().length >= 2 &&
+    typeof value.sourceUrl === "string" &&
+    /^https:\/\//i.test(value.sourceUrl) &&
+    typeof value.explanation === "string" &&
+    value.explanation.trim().length >= 5 &&
+    typeof value.createdAt === "string"
+  );
+}
+
 function isValidConcept(value: unknown): value is Concept {
   if (!isRecord(value)) return false;
   return (
@@ -147,6 +168,7 @@ export function createEmptyUniverseState(
     versions: [],
     evaluations: [],
     conceptionNotes: [],
+    evidence: [],
     customConcepts: [],
     investigatedConceptIds: [],
     events: [],
@@ -202,6 +224,7 @@ export function hydrateUniverseState(
   const rawConceptionNotes = Array.isArray(raw.conceptionNotes)
     ? raw.conceptionNotes
     : [];
+  const rawEvidence = Array.isArray(raw.evidence) ? raw.evidence : [];
   const rawCustomConcepts = Array.isArray(raw.customConcepts)
     ? raw.customConcepts
     : [];
@@ -219,6 +242,9 @@ export function hydrateUniverseState(
     }
     if (!rawConceptionNotes.every(isValidConceptionNote)) {
       throw new Error("Backup contains malformed conception note records.");
+    }
+    if (!rawEvidence.every(isValidEvidence)) {
+      throw new Error("Backup contains malformed evidence records.");
     }
     if (!rawCustomConcepts.every(isValidConcept)) {
       throw new Error("Backup contains malformed custom concept records.");
@@ -250,6 +276,25 @@ export function hydrateUniverseState(
     .map((note) => ({
       ...note,
       isInitialObservation: Boolean(note.isInitialObservation),
+    }));
+
+  const evidence = rawEvidence
+    .filter(isValidEvidence)
+    .filter((item) => {
+      const version = versionMap.get(item.versionId);
+      return Boolean(version && version.amalgamationId === item.amalgamationId);
+    })
+    .map((item) => ({
+      ...item,
+      reports: Array.isArray(item.reports) ? item.reports : [],
+      previewMetadata: isRecord(item.previewMetadata)
+        ? (item.previewMetadata as EvidencePreviewMetadata)
+        : {},
+      verificationStatus:
+        (item.verificationStatus === "independently_verified" ||
+        item.verificationStatus === "disputed"
+          ? item.verificationStatus
+          : "user_submitted") as EvidenceVerificationStatus,
     }));
 
   const customConcepts = rawCustomConcepts.filter(isValidConcept);
@@ -312,6 +357,7 @@ export function hydrateUniverseState(
     versions,
     evaluations,
     conceptionNotes,
+    evidence,
     customConcepts,
     investigatedConceptIds,
     events,

@@ -135,7 +135,27 @@ After reviewing and merging `milestone-0.1/the-dance` into `main`:
 - **Required backend/API credentials:** None. All state persists locally in browser `localStorage` and can be exported/imported as JSON.
 - **Optional external service:** `index.html` links to Google Fonts (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`) for typography enhancement; when offline or blocked, CSS falls back cleanly to system serif, sans-serif, and monospace stacks with zero functional impact.
 
+## Milestone 1: First Contact (Implemented on `milestone-1/first-contact`)
+
+Milestone 1 extends the standalone Milestone 0.1 observatory into a secure, multi-user intellectual ecosystem backed by **Supabase (PostgreSQL + Authentication + Row-Level Security)** while fixing the visual presentation of conceptual entities in **The Dance** — all without breaking zero-account local exploration or GitHub Pages deployment.
+
+| Milestone 1 Document | Scope |
+|---|---|
+| [Milestone 1 Report](docs/milestones/M1_FIRST_CONTACT.md) | Workstreams A–H implementation summary, security invariants, known limitations, and deferred work |
+| [Database Schema & ERD](docs/DATABASE_SCHEMA.md) | All 18 multi-tenant PostgreSQL tables, rendered ERD (`docs/assets/m1-erd.png`), RLS matrix, and 9 transactional RPCs |
+| [Supabase & GitHub Pages Setup](docs/SUPABASE_SETUP.md) | Step-by-step Supabase project setup, migrations, seed initialization, Auth config, `.env.example`, and GitHub Actions deployment |
+
+### Highlights of Milestone 1 (Workstreams A–H)
+
+The Living Canvas (`src/modules/dance/livingCanvas.ts` and `src/components/OrbitalStage.tsx`) replaces static boxes and nearly imperceptible drift with luminous, organic SVG plasma orbs that gently morph, approach, separate, and orbit in both Dance and Split orbital views across 2 to 6+ accreted concepts, while freezing into organic asymmetric silhouettes when reduced motion or Static mode is active.
+
+Authentication and Independent Universes (`src/modules/supabase/`, `src/contexts/AuthUniverseContext.tsx`, `AuthModal`, `UniverseModal`) support all three participation states — local exploration without an account, anonymous authenticated guest sessions, and permanent registered accounts with seamless anonymous-to-registered upgrades that preserve every contribution. Each shared universe is strictly isolated at the PostgreSQL layer through Row-Level Security on all 18 tables, SHA-256 hashed invitation links, blind-until-evaluated Buzz summaries (`ActivityStrip`, `ActivityCenterModal`), transactional universe-first pioneer attribution, and explicit idempotent Local History Migration (`src/modules/migration/`, `LocalMigrationModal`).
+
+### Environment Variables & Database Assets
+
+Copy `.env.example` to `.env.local` and supply only public browser keys (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; never a service-role key). When those variables are omitted, the application runs seamlessly in Personal Local Universe mode without simulating multi-user activity. Version-controlled database files live under `supabase/migrations/`, `supabase/seed/seed_bank_v1.sql` (generated via `pnpm seed:sql`), and `supabase/tests/rls_and_acceptance.sql`.
+
 ## Status
-Milestone 0.1 (**The Dance**) implemented on branch `milestone-0.1/the-dance` for review. Thresholds, badge names, technology choices and research protocols in `/docs` remain proposals pending testing. No license has yet been selected.
+Milestone 1 (**First Contact**) implemented on branch `milestone-1/first-contact` for founder review prior to merge or deployment. Existing design documents in `/docs` remain untouched as the vision source of truth. No license has yet been selected.
 
 **Embrace the random. Investigate the relationship. Preserve the journey.**

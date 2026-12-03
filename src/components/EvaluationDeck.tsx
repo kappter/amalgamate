@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
+  BookOpenCheck,
   Check,
   Clock,
+  ExternalLink,
   Info,
   Scale,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { getContemplationPrompt } from "@/modules/dance/drawers";
 import {
@@ -22,15 +25,20 @@ import type {
   CanonicalActivitySummary,
   Evaluation,
   EvaluationClassification,
+  EvidenceDraftInput,
   ProposedNextAction,
 } from "@/modules/types";
+import type { SharedBuzzSummary } from "@/modules/supabase/types";
 import { cn } from "@/lib/utils";
+import { EvidenceSubmissionForm } from "./EvidenceSubmissionForm";
 
 interface EvaluationDeckProps {
   version: AmalgamationVersion;
   evaluations: readonly Evaluation[];
   latestEvaluation?: Evaluation;
   activitySummary?: CanonicalActivitySummary | null;
+  sharedBuzz?: SharedBuzzSummary | null;
+  sharedUniverseName?: string | null;
   uninspectedCount: number;
   maxRationaleChars?: number;
   onSubmitEvaluation: (input: {
@@ -39,6 +47,7 @@ interface EvaluationDeckProps {
     confidence?: number;
     rationale?: string;
     isExplicitPioneerProposal?: boolean;
+    evidenceDrafts?: EvidenceDraftInput[];
   }) => void;
   onOpenAccretion?: () => void;
   onOpenConceptionNotes?: () => void;
@@ -62,6 +71,8 @@ export function EvaluationDeck({
   evaluations,
   latestEvaluation,
   activitySummary,
+  sharedBuzz,
+  sharedUniverseName,
   uninspectedCount,
   maxRationaleChars = DEFAULT_RATIONALE_MAX_CHARS,
   onSubmitEvaluation,
@@ -77,6 +88,10 @@ export function EvaluationDeck({
   const [confidence, setConfidence] = useState(60);
   const [rationale, setRationale] = useState("");
   const [explicitPioneerProposal, setExplicitPioneerProposal] = useState(false);
+  const [queuedEvidence, setQueuedEvidence] = useState<EvidenceDraftInput[]>(
+    []
+  );
+  const [showEvidenceComposer, setShowEvidenceComposer] = useState(true);
   const [justSubmittedId, setJustSubmittedId] = useState<string | null>(null);
 
   // Reset form cleanly only when switching to a different configuration version
@@ -88,6 +103,8 @@ export function EvaluationDeck({
     setConfidence(60);
     setRationale("");
     setExplicitPioneerProposal(false);
+    setQueuedEvidence([]);
+    setShowEvidenceComposer(true);
     setJustSubmittedId(null);
   }, [version.id]);
 
@@ -95,6 +112,9 @@ export function EvaluationDeck({
   useEffect(() => {
     if (selectedClassification !== "potentially_novel_meaningful") {
       setExplicitPioneerProposal(false);
+    }
+    if (selectedClassification !== "already_established") {
+      setQueuedEvidence([]);
     }
   }, [selectedClassification]);
 
@@ -105,9 +125,14 @@ export function EvaluationDeck({
     latestEvaluation?.classification !== selectedClassification;
 
   const rationaleCheck = normalizeConciseRationale(rationale, maxRationaleChars);
+  const isSharedUniverse = Boolean(sharedUniverseName && sharedBuzz);
   const canOfferPioneerProposal =
     selectedClassification === "potentially_novel_meaningful" &&
-    (activitySummary ? activitySummary.isPioneerEligibleLocal : true);
+    (isSharedUniverse
+      ? !sharedBuzz!.hasVerifiedPioneer
+      : activitySummary
+        ? activitySummary.isPioneerEligibleLocal
+        : true);
 
   const prompt = getContemplationPrompt({
     uninspectedCount,
@@ -129,6 +154,11 @@ export function EvaluationDeck({
       isExplicitPioneerProposal: canOfferPioneerProposal
         ? explicitPioneerProposal
         : undefined,
+      evidenceDrafts:
+        selectedClassification === "already_established" &&
+        queuedEvidence.length > 0
+          ? queuedEvidence
+          : undefined,
     });
 
     setJustSubmittedId(`${version.id}_${Date.now()}`);
@@ -136,6 +166,7 @@ export function EvaluationDeck({
     setProposedAction(undefined);
     setIncludeConfidence(false);
     setExplicitPioneerProposal(false);
+    setQueuedEvidence([]);
   };
 
   return (
@@ -243,16 +274,99 @@ export function EvaluationDeck({
               <div>
                 <div className="flex items-center gap-1.5 font-semibold text-amber-200">
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                  <span>Record as explicit pioneer proposal (local universe)</span>
+                  <span>
+                    {isSharedUniverse
+                      ? `Record as verified pioneer proposal (${sharedUniverseName})`
+                      : "Record as explicit pioneer proposal (local universe)"}
+                  </span>
                 </div>
                 <p className="mt-1 leading-relaxed text-slate-300">
-                  Marks this as your first explicit novel-relationship proposal
-                  for this configuration in your local universe. Device
-                  timestamps preserve personal lineage and do not establish
-                  worldwide originality.
+                  {isSharedUniverse
+                    ? "Transactionally attributes the first novel-relationship proposal for this configuration in this shared universe using server timestamps."
+                    : "Marks this as your first explicit novel-relationship proposal for this configuration in your local universe. Device timestamps preserve personal lineage and do not establish worldwide originality."}
                 </p>
               </div>
             </label>
+          </div>
+        )}
+
+        {/* Optional Evidence of Existence Submission Panel (revealed on "Already in existence") */}
+        {selectedClassification === "already_established" && (
+          <div
+            data-testid="already-exists-evidence-panel"
+            className="space-y-3 rounded-xl border border-sky-400/30 bg-sky-500/8 p-3.5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+                  <BookOpenCheck className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Evidence of Existence (optional)</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                  Optionally cite one or more existing artifacts or abstract
+                  concepts via public HTTPS links. You may attach multiple
+                  sources to this evaluation, or submit without evidence.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEvidenceComposer((prev) => !prev)}
+                className="rounded-lg border border-sky-400/30 bg-slate-950/60 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-400/15"
+              >
+                {showEvidenceComposer ? "Hide fields" : "Add source"}
+              </button>
+            </div>
+
+            {/* Queued Evidence Sources attached to this evaluation */}
+            {queuedEvidence.length > 0 && (
+              <ul className="space-y-1.5">
+                {queuedEvidence.map((item, idx) => (
+                  <li
+                    key={`${item.sourceUrl}-${idx}`}
+                    className="flex items-start justify-between gap-2 rounded-lg border border-sky-400/25 bg-slate-950/75 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-100">
+                        {item.artifactName}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-sky-300">
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{item.sourceUrl}</span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
+                        {item.explanation}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove queued evidence ${item.artifactName}`}
+                      onClick={() =>
+                        setQueuedEvidence((prev) =>
+                          prev.filter((_, i) => i !== idx)
+                        )
+                      }
+                      className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {showEvidenceComposer && (
+              <EvidenceSubmissionForm
+                compact
+                submitLabel={
+                  queuedEvidence.length > 0
+                    ? "Queue another evidence source"
+                    : "Attach evidence to evaluation"
+                }
+                onAddDraft={(draft) => {
+                  setQueuedEvidence((prev) => [...prev, draft]);
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -461,6 +575,51 @@ export function EvaluationDeck({
           </div>
         )}
       </form>
+
+      {/* Shared Universe Collective Breakdown — Strictly revealed ONLY after caller evaluates */}
+      {isSharedUniverse &&
+        sharedBuzz!.callerHasEvaluated &&
+        sharedBuzz!.collectiveBreakdown && (
+          <div className="mt-5 rounded-xl border border-sky-400/25 bg-sky-500/8 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-sky-200">
+                Shared Universe Perspectives · {sharedUniverseName}
+              </span>
+              <span className="font-mono-meta text-[11px] text-slate-400">
+                {sharedBuzz!.distinctParticipants}{" "}
+                {sharedBuzz!.distinctParticipants === 1
+                  ? "participant"
+                  : "participants"}{" "}
+                · {sharedBuzz!.totalEvaluationEvents} evaluations
+              </span>
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {Object.entries(sharedBuzz!.collectiveBreakdown).map(
+                ([clsKey, count]) => {
+                  const meta = getClassificationMeta(
+                    clsKey as EvaluationClassification
+                  );
+                  return (
+                    <div
+                      key={clsKey}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-400/12 bg-slate-950/60 px-2.5 py-1.5"
+                    >
+                      <span
+                        className="font-medium"
+                        style={{ color: meta.accentHex }}
+                      >
+                        {meta.label}
+                      </span>
+                      <span className="font-mono-meta text-slate-200">
+                        {count}
+                      </span>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
+        )}
 
       {/* Timestamped Revision History for THIS Version */}
       {evaluations.length > 0 && (

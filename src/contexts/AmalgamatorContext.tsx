@@ -25,6 +25,11 @@ import {
   recordEvaluation,
 } from "@/modules/evaluations";
 import {
+  appendLocalEvidenceReport,
+  createLocalEvidenceRecord,
+  getEvidenceForCanonicalKey,
+} from "@/modules/evidence";
+import {
   branchConfigurationByAccretion,
   createRootEncounter,
   generateStableId,
@@ -51,6 +56,9 @@ import type {
   DisciplineId,
   Evaluation,
   EvaluationClassification,
+  EvidenceDraftInput,
+  EvidenceReportReason,
+  ExistenceEvidence,
   IntellectualEvent,
   LocalUniverseState,
   ProposedNextAction,
@@ -66,6 +74,7 @@ export interface AmalgamatorContextValue {
   activeAncestry: AmalgamationVersion[];
   activeVersionEvaluations: Evaluation[];
   activeVersionConceptionNotes: ConceptionNote[];
+  activeCanonicalEvidence: ExistenceEvidence[];
   activeLatestEvaluation: Evaluation | undefined;
   activeActivitySummary: CanonicalActivitySummary | null;
   metrics: DerivedParticipationMetrics;
@@ -75,6 +84,9 @@ export interface AmalgamatorContextValue {
     discipline: DisciplineId,
     preferCrossDisciplinary?: boolean
   ) => AmalgamationVersion;
+  startEncounterFromConceptIds: (
+    conceptIds: string[]
+  ) => AmalgamationVersion | null;
   inspectConcept: (conceptId: string) => void;
   recordConceptionNote: (content: string) => ConceptionNote | null;
   submitEvaluation: (input: {
@@ -84,6 +96,15 @@ export interface AmalgamatorContextValue {
     rationale?: string;
     isExplicitPioneerProposal?: boolean;
   }) => Evaluation | null;
+  submitLocalEvidence: (input: {
+    drafts: EvidenceDraftInput[];
+    evaluationId?: string;
+  }) => ExistenceEvidence[];
+  reportLocalEvidence: (input: {
+    evidenceId: string;
+    reason: EvidenceReportReason;
+    details?: string;
+  }) => ExistenceEvidence | null;
   accreteExistingConcept: (input: {
     conceptId: string;
     role?: ConstituentRole;
@@ -202,6 +223,14 @@ export function AmalgamatorProvider({
     );
   }, [activeVersion, state.conceptionNotes]);
 
+  const activeCanonicalEvidence = useMemo(() => {
+    if (!activeVersion) return [];
+    return getEvidenceForCanonicalKey(
+      activeVersion.canonicalConceptKey,
+      state.evidence
+    );
+  }, [activeVersion, state.evidence]);
+
   const activeLatestEvaluation = useMemo(() => {
     if (!activeVersion) return undefined;
     return getLatestEvaluationForVersion(activeVersion.id, state.evaluations);
@@ -294,6 +323,42 @@ export function AmalgamatorProvider({
       return version;
     },
     [allConcepts, activeVersion?.canonicalConceptKey, state.universeId]
+  );
+
+  const startEncounterFromConceptIds = useCallback(
+    (conceptIds: string[]) => {
+      const validIds = Array.from(
+        new Set(conceptIds.filter((id) => catalog.has(id)))
+      );
+      if (validIds.length < 2) return null;
+      const now = new Date().toISOString();
+      const { amalgamation, version } = createRootEncounter({
+        conceptIds: validIds,
+        mode: "random",
+        universeId: state.universeId,
+        now,
+      });
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "encounter_created",
+        timestamp: now,
+        amalgamationId: amalgamation.id,
+        versionId: version.id,
+        metadata: { mode: "shared_open" },
+      };
+      setState((prev) => ({
+        ...prev,
+        amalgamations: [amalgamation, ...prev.amalgamations],
+        versions: [...prev.versions, version],
+        events: [...prev.events, event],
+        activeAmalgamationId: amalgamation.id,
+        activeVersionId: version.id,
+        updatedAt: now,
+      }));
+      return version;
+    },
+    [catalog, state.universeId]
   );
 
   const inspectConcept = useCallback(
@@ -464,6 +529,88 @@ export function AmalgamatorProvider({
       return created;
     },
     [activeAmalgamation, activeVersion, state.evaluations, state.universeId]
+  );
+
+  const submitLocalEvidence = useCallback(
+    (input: { drafts: EvidenceDraftInput[]; evaluationId?: string }) => {
+      if (!activeAmalgamation || !activeVersion || input.drafts.length === 0) {
+        return [];
+      }
+      const now = new Date().toISOString();
+      const createdItems: ExistenceEvidence[] = input.drafts.map((draft) =>
+        createLocalEvidenceRecord({
+          version: activeVersion,
+          evaluationId: input.evaluationId,
+          draft,
+          universeId: state.universeId,
+          now,
+        })
+      );
+      const newEvents: IntellectualEvent[] = createdItems.map((item) => ({
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "evidence_submitted",
+        timestamp: now,
+        amalgamationId: activeAmalgamation.id,
+        versionId: activeVersion.id,
+        evaluationId: input.evaluationId,
+        metadata: {
+          evidenceId: item.id,
+          sourceDomain: item.sourceDomain,
+        },
+      }));
+      setState((prev) => ({
+        ...prev,
+        evidence: [...prev.evidence, ...createdItems],
+        amalgamations: prev.amalgamations.map((a) =>
+          a.id === activeAmalgamation.id ? { ...a, updatedAt: now } : a
+        ),
+        events: [...prev.events, ...newEvents],
+        updatedAt: now,
+      }));
+      return createdItems;
+    },
+    [activeAmalgamation, activeVersion, state.universeId]
+  );
+
+  const reportLocalEvidence = useCallback(
+    (input: {
+      evidenceId: string;
+      reason: EvidenceReportReason;
+      details?: string;
+    }) => {
+      const target = state.evidence.find((e) => e.id === input.evidenceId);
+      if (!target) return null;
+      const now = new Date().toISOString();
+      const updated = appendLocalEvidenceReport({
+        evidence: target,
+        reason: input.reason,
+        details: input.details,
+        now,
+      });
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "evidence_reported",
+        timestamp: now,
+        amalgamationId: target.amalgamationId,
+        versionId: target.versionId,
+        metadata: {
+          evidenceId: target.id,
+          reason: input.reason,
+        },
+      };
+      setState((prev) => ({
+        ...prev,
+        evidence: prev.evidence.map((item) =>
+          item.id === target.id ? updated : item
+        ),
+        events: [...prev.events, event],
+        updatedAt: now,
+      }));
+      return updated;
+    },
+    [state.evidence, state.universeId]
   );
 
   const accreteExistingConcept = useCallback(
@@ -674,15 +821,19 @@ export function AmalgamatorProvider({
     activeAncestry,
     activeVersionEvaluations,
     activeVersionConceptionNotes,
+    activeCanonicalEvidence,
     activeLatestEvaluation,
     activeActivitySummary,
     metrics,
     storageWarning,
     startRandomEncounter,
     startFocusEncounter,
+    startEncounterFromConceptIds,
     inspectConcept,
     recordConceptionNote,
     submitEvaluation,
+    submitLocalEvidence,
+    reportLocalEvidence,
     accreteExistingConcept,
     accreteCustomConcept,
     selectEncounter,

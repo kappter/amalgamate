@@ -3,6 +3,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { AmalgamatorProvider } from "./contexts/AmalgamatorContext";
+import { AuthUniverseProvider } from "./contexts/AuthUniverseContext";
 import { MotionProvider } from "./contexts/MotionContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
@@ -30,12 +31,14 @@ function App() {
     <ErrorBoundary>
       <ThemeProvider defaultTheme="dark">
         <MotionProvider>
-          <AmalgamatorProvider>
-            <TooltipProvider>
-              <Toaster theme="dark" position="bottom-right" />
-              <AppRoutes />
-            </TooltipProvider>
-          </AmalgamatorProvider>
+          <AuthUniverseProvider>
+            <AmalgamatorProvider>
+              <TooltipProvider>
+                <Toaster theme="dark" position="bottom-right" />
+                <AppRoutes />
+              </TooltipProvider>
+            </AmalgamatorProvider>
+          </AuthUniverseProvider>
         </MotionProvider>
       </ThemeProvider>
     </ErrorBoundary>

@@ -1,15 +1,20 @@
 import React from "react";
 import {
+  Bell,
   BookOpen,
   Compass,
+  Globe2,
   History,
   Keyboard,
+  Lock,
   Orbit,
   PauseCircle,
   Sailboat,
+  ShieldCheck,
   Sparkles,
   UserCheck,
 } from "lucide-react";
+import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import { useMotion } from "@/contexts/MotionContext";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +29,9 @@ interface ObservatoryHeaderProps {
   activeTab: ObservatoryTab;
   onSelectTab: (tab: ObservatoryTab) => void;
   onOpenShortcuts: () => void;
+  onOpenAuth: () => void;
+  onOpenUniverses: () => void;
+  onOpenActivityCenter: () => void;
   historyCount: number;
   evaluationCount: number;
 }
@@ -35,7 +43,12 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: "encounter", label: "Encounter", shortLabel: "Encounter", icon: Orbit },
-  { id: "history", label: "History & Lineage", shortLabel: "History", icon: History },
+  {
+    id: "history",
+    label: "History & Lineage",
+    shortLabel: "History",
+    icon: History,
+  },
   { id: "passport", label: "Passport", shortLabel: "Passport", icon: UserCheck },
   { id: "bank", label: "Concept Bank", shortLabel: "Bank", icon: BookOpen },
   { id: "demo", label: "Sailboat Demo", shortLabel: "Demo", icon: Sailboat },
@@ -45,27 +58,28 @@ export function ObservatoryHeader({
   activeTab,
   onSelectTab,
   onOpenShortcuts,
+  onOpenAuth,
+  onOpenUniverses,
+  onOpenActivityCenter,
   historyCount,
   evaluationCount,
 }: ObservatoryHeaderProps) {
   const { reducedMotion, toggleReducedMotion } = useMotion();
+  const { user, participationState, activeUniverse, unreadActivityCount } =
+    useAuthUniverse();
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-400/15 bg-[#070b14]/88 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6 lg:flex-nowrap">
         {/* Brand Wordmark & Astrolabe Mark */}
         <button
           type="button"
           onClick={() => onSelectTab("encounter")}
-          className="group flex items-center gap-3 text-left focus-visible:rounded-lg"
+          className="group flex items-center gap-2.5 text-left focus-visible:rounded-lg"
           aria-label="Amalgamator — Return to Encounter Observatory"
         >
           <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-amber-300/35 bg-slate-900/90 shadow-[0_0_24px_-4px_rgba(229,181,103,0.45)]">
-            <svg
-              viewBox="0 0 36 36"
-              className="h-7 w-7"
-              aria-hidden="true"
-            >
+            <svg viewBox="0 0 36 36" className="h-7 w-7" aria-hidden="true">
               <ellipse
                 cx="18"
                 cy="18"
@@ -95,15 +109,17 @@ export function ObservatoryHeader({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-display text-lg font-semibold tracking-tight text-slate-50 group-hover:text-amber-200 transition-colors">
+              <span className="font-display text-lg font-semibold tracking-tight text-slate-50 transition-colors group-hover:text-amber-200">
                 Amalgamator
               </span>
               <span className="font-mono-meta rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wider text-amber-200 uppercase">
-                M0.1
+                M1
               </span>
             </div>
-            <p className="hidden text-[11px] text-slate-400 sm:block">
-              The Dance · Personal Observatory
+            <p className="hidden whitespace-nowrap text-[11px] text-slate-400 sm:block">
+              {activeUniverse
+                ? `First Contact · ${activeUniverse.name}`
+                : "First Contact · Living Observatory"}
             </p>
           </div>
         </button>
@@ -111,7 +127,7 @@ export function ObservatoryHeader({
         {/* Primary Navigation */}
         <nav
           aria-label="Primary views"
-          className="order-3 flex w-full items-center gap-1 overflow-x-auto pb-0.5 md:order-2 md:w-auto md:pb-0"
+          className="order-3 flex w-full items-center gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:pb-0"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -130,7 +146,7 @@ export function ObservatoryHeader({
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                  "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
                   isActive
                     ? "border border-amber-300/35 bg-amber-300/12 text-amber-100 shadow-[inset_0_1px_0_rgba(229,181,103,0.18)]"
                     : "border border-transparent text-slate-300 hover:bg-slate-800/65 hover:text-slate-100"
@@ -142,8 +158,8 @@ export function ObservatoryHeader({
                     isActive ? "text-amber-300" : "text-slate-400"
                   )}
                 />
-                <span className="hidden lg:inline">{item.label}</span>
-                <span className="lg:hidden">{item.shortLabel}</span>
+                <span className="hidden 2xl:inline">{item.label}</span>
+                <span className="2xl:hidden">{item.shortLabel}</span>
                 {badgeValue !== null && (
                   <span className="font-mono-meta ml-0.5 rounded-full bg-slate-800/90 px-1.5 py-0.2 text-[11px] text-slate-300">
                     {badgeValue}
@@ -154,19 +170,83 @@ export function ObservatoryHeader({
           })}
         </nav>
 
-        {/* Accessibility & Motion Utilities */}
-        <div className="order-2 flex items-center gap-2 md:order-3">
+        {/* Milestone 1 Ecosystem, Buzz & Accessibility Utilities */}
+        <div className="order-2 flex shrink-0 items-center gap-1.5 lg:order-3">
+          {/* Active Universe Switcher */}
+          <button
+            type="button"
+            onClick={onOpenUniverses}
+            title="Switch between Personal Local Universe and Shared Universes"
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              activeUniverse
+                ? "border-sky-400/40 bg-sky-400/12 text-sky-100 hover:bg-sky-400/20"
+                : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
+            )}
+          >
+            {activeUniverse ? (
+              <Globe2 className="h-3.5 w-3.5 text-sky-300" />
+            ) : (
+              <Lock className="h-3.5 w-3.5 text-amber-300/90" />
+            )}
+            <span className="hidden max-w-[115px] truncate sm:inline">
+              {activeUniverse ? activeUniverse.name : "Local"}
+            </span>
+          </button>
+
+          {/* The Buzz Activity Center Bell */}
+          <button
+            type="button"
+            onClick={onOpenActivityCenter}
+            aria-label="Open Activity Center"
+            title="The Buzz — Shared Activity Center"
+            className={cn(
+              "relative flex items-center justify-center rounded-lg border p-1.5 text-xs transition-colors",
+              unreadActivityCount > 0
+                ? "border-amber-300/45 bg-amber-300/14 text-amber-100"
+                : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
+            )}
+          >
+            <Bell className="h-3.5 w-3.5" />
+            {unreadActivityCount > 0 && (
+              <span className="font-mono-meta absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-slate-950">
+                {unreadActivityCount}
+              </span>
+            )}
+          </button>
+
+          {/* Identity / Sign In Control */}
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            title="Identity & Participation (Local, Guest, or Registered)"
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              participationState === "registered"
+                ? "border-emerald-400/35 bg-emerald-400/10 text-emerald-200"
+                : participationState === "anonymous_authenticated"
+                  ? "border-sky-400/35 bg-sky-400/10 text-sky-200"
+                  : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
+            )}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden max-w-[90px] truncate lg:inline">
+              {user ? user.displayName : "Sign In"}
+            </span>
+          </button>
+
+          {/* Motion Toggle */}
           <button
             type="button"
             onClick={toggleReducedMotion}
             aria-pressed={reducedMotion}
             title={
               reducedMotion
-                ? "Reduced motion enabled — click to restore subtle orbital animations"
-                : "Subtle orbital animations active — click to reduce motion"
+                ? "Reduced motion enabled — click to restore living orbital motion"
+                : "Living orbital motion active — click to pause motion"
             }
             className={cn(
-              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              "flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors",
               reducedMotion
                 ? "border-teal-400/35 bg-teal-400/10 text-teal-200"
                 : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
@@ -177,8 +257,8 @@ export function ObservatoryHeader({
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             )}
-            <span className="hidden sm:inline">
-              {reducedMotion ? "Motion: Static" : "Motion: Dance"}
+            <span className="hidden xl:inline">
+              {reducedMotion ? "Static" : "Living"}
             </span>
           </button>
 
@@ -187,7 +267,7 @@ export function ObservatoryHeader({
             onClick={onOpenShortcuts}
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)"
-            className="flex items-center gap-1.5 rounded-lg border border-slate-400/20 bg-slate-900/70 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-400/35 hover:text-slate-100"
+            className="flex items-center gap-1 rounded-lg border border-slate-400/20 bg-slate-900/70 px-2 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-400/35 hover:text-slate-100"
           >
             <Keyboard className="h-3.5 w-3.5 text-slate-400" />
             <span className="font-mono-meta hidden sm:inline">?</span>
@@ -195,7 +275,6 @@ export function ObservatoryHeader({
         </div>
       </div>
 
-      {/* Subtle philosophical compass strip on narrow or first glance */}
       <div className="sr-only">
         <Compass /> Can we teach the conditions of discovery without prescribing
         what must be discovered?

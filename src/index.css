@@ -229,6 +229,7 @@
 }
 
 .animate-dance-membrane {
+  border-radius: 58% 42% 53% 47% / 44% 56% 44% 56%;
   animation: dance-membrane-morph 20s ease-in-out infinite;
 }
 

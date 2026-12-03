@@ -30,10 +30,10 @@ export interface ClassificationMeta {
 export const EVALUATION_CLASSIFICATIONS: readonly ClassificationMeta[] = [
   {
     id: "already_established",
-    label: "Already established",
-    shortLabel: "Established",
+    label: "Already in existence",
+    shortLabel: "Already exists",
     description:
-      "A clear relationship already exists in known science, engineering, art, or scholarship.",
+      "An existing artifact, phenomenon, or abstract concept already establishes this relationship in known science, engineering, art, or scholarship.",
     accentHex: "#60A5FA",
   },
   {

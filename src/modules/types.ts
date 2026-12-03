@@ -213,6 +213,71 @@ export interface ConceptionNote {
   schemaVersion: number;
 }
 
+export type EvidenceVerificationStatus =
+  | "user_submitted"
+  | "independently_verified"
+  | "disputed";
+
+export type EvidenceReportReason =
+  | "broken_link"
+  | "irrelevant"
+  | "misleading"
+  | "unsafe_or_spam";
+
+export interface EvidencePreviewMetadata {
+  siteName?: string;
+  pageTitle?: string;
+  description?: string;
+  sourceKind?: string;
+  pathSummary?: string;
+}
+
+export interface EvidenceReport {
+  id: string;
+  reason: EvidenceReportReason;
+  details?: string;
+  createdAt: string;
+}
+
+export interface EvidenceDraftInput {
+  artifactName: string;
+  sourceUrl: string;
+  thumbnailUrl?: string;
+  explanation: string;
+  attributionLabel?: string;
+  previewMetadata?: EvidencePreviewMetadata;
+}
+
+/**
+ * User-submitted supporting evidence for an "Already in existence" relationship.
+ * Stores only validated external HTTPS URLs and lightweight plain-text metadata;
+ * never downloads, caches, or stores image binaries.
+ *
+ * Epistemic notice: user-submitted evidence is explicitly distinguished from
+ * independently verified evidence; a submitted URL does not establish validity.
+ */
+export interface ExistenceEvidence {
+  id: string;
+  universeId: string;
+  amalgamationId: string;
+  versionId: string;
+  canonicalConceptKey: string;
+  evaluationId?: string;
+  contributorLabel: string;
+  artifactName: string;
+  sourceUrl: string;
+  sourceDomain: string;
+  thumbnailUrl?: string;
+  explanation: string;
+  attributionLabel?: string;
+  previewMetadata: EvidencePreviewMetadata;
+  verificationStatus: EvidenceVerificationStatus;
+  verificationNote?: string;
+  reports: EvidenceReport[];
+  createdAt: string;
+  schemaVersion: number;
+}
+
 export type IntellectualEventType =
   | "concept_investigated"
   | "encounter_created"
@@ -221,7 +286,9 @@ export type IntellectualEventType =
   | "pioneer_proposal_recorded"
   | "position_changed"
   | "accretion_branched"
-  | "concept_proposed";
+  | "concept_proposed"
+  | "evidence_submitted"
+  | "evidence_reported";
 
 export interface IntellectualEvent {
   id: string;
@@ -252,6 +319,8 @@ export interface LocalUniverseState {
   evaluations: Evaluation[];
   /** Immutable timestamped conception & research notes kept separate from formal evaluations */
   conceptionNotes: ConceptionNote[];
+  /** Append-only supporting evidence records for existing artifacts or abstract concepts */
+  evidence: ExistenceEvidence[];
   customConcepts: Concept[];
   investigatedConceptIds: string[];
   events: IntellectualEvent[];
