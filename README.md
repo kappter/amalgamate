@@ -31,6 +31,20 @@ A sail and a boat suggest a relationship. Wind supplies an enabling condition. R
 | [Roadmap](docs/ROADMAP.md) | Development milestones and acceptance criteria |
 | [Principles](docs/PRINCIPLES.md) | Thirteen working laws and open decisions |
 
+## December 3, 2026: First-use refinements
+
+Proposed Milestone 0.1, **The Dance**, focuses on cognitive primacy and the human experience before expanding infrastructure.
+
+| Document | Scope |
+|---|---|
+| [First-use journal](docs/journal/2026-12-03.md) | Founder reflections and feedback |
+| [The Dance](docs/THE_DANCE.md) | Immersive encounter interface and peripheral panels |
+| [Cognitive primacy](docs/COGNITIVE_PRIMACY.md) | Candidate Law XIV |
+| [Intellectual lineage](docs/INTELLECTUAL_LINEAGE.md) | Conception timestamps and research histories |
+| [Milestone 0.1 backlog](docs/milestones/M0.1_THE_DANCE.md) | Fourteen tasks, acceptance criteria and deferred dependencies |
+
+These documents are proposals, not implementation claims.
+
 ---
 
 ## Milestone 0: The First Encounter (Implemented on `milestone-0/first-encounter`)
