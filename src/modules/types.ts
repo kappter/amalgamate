@@ -1,8 +1,8 @@
 /**
- * Amalgamator — Milestone 0 Domain Model
+ * Amalgamator — Milestone 0 / 0.1 Domain Model
  *
  * Designed as a versioned conceptual hypergraph with stable identifiers and
- * explicit universe scoping so Milestone 0 local storage can migrate cleanly
+ * explicit universe scoping so local browser storage can migrate cleanly
  * to a relational multi-tenant database in subsequent milestones.
  */
 
@@ -147,7 +147,7 @@ export interface AmalgamationVersion {
 }
 
 /**
- * Five independent relationship classifications from the brief and docs/GOVERNANCE.md.
+ * Five independent relationship classifications from docs/GOVERNANCE.md.
  */
 export type EvaluationClassification =
   | "already_established"
@@ -180,8 +180,14 @@ export interface Evaluation {
   proposedAction?: ProposedNextAction;
   /** Optional confidence indicator (0 to 100) */
   confidence?: number;
-  /** Optional written rationale */
+  /** Optional concise written justification */
   rationale?: string;
+  /**
+   * True only when the evaluator explicitly marks this evaluation as a local
+   * pioneer proposal for a potentially novel configuration (docs/INTELLECTUAL_LINEAGE.md).
+   * Local timestamps do not establish worldwide priority or legal ownership.
+   */
+  isExplicitPioneerProposal?: boolean;
   /** True if this evaluation changed classification from the evaluator's prior position on this version */
   isPositionChange: boolean;
   previousClassification?: EvaluationClassification;
@@ -189,10 +195,30 @@ export interface Evaluation {
   schemaVersion: number;
 }
 
+/**
+ * Immutable timestamped research/conception note capturing initial observations
+ * ("the moment of conception", docs/INTELLECTUAL_LINEAGE.md) separately from
+ * formal evaluations. Appending a note never overwrites earlier observations.
+ */
+export interface ConceptionNote {
+  id: string;
+  universeId: string;
+  amalgamationId: string;
+  versionId: string;
+  canonicalConceptKey: string;
+  content: string;
+  /** Distinguishes the first recorded observation on a configuration from follow-up notes */
+  isInitialObservation: boolean;
+  createdAt: string;
+  schemaVersion: number;
+}
+
 export type IntellectualEventType =
   | "concept_investigated"
   | "encounter_created"
+  | "conception_noted"
   | "evaluation_recorded"
+  | "pioneer_proposal_recorded"
   | "position_changed"
   | "accretion_branched"
   | "concept_proposed";
@@ -207,6 +233,7 @@ export interface IntellectualEvent {
   amalgamationId?: string;
   versionId?: string;
   evaluationId?: string;
+  noteId?: string;
   metadata?: Record<string, string | number | boolean>;
 }
 
@@ -223,6 +250,8 @@ export interface LocalUniverseState {
   amalgamations: Amalgamation[];
   versions: AmalgamationVersion[];
   evaluations: Evaluation[];
+  /** Immutable timestamped conception & research notes kept separate from formal evaluations */
+  conceptionNotes: ConceptionNote[];
   customConcepts: Concept[];
   investigatedConceptIds: string[];
   events: IntellectualEvent[];
@@ -248,10 +277,14 @@ export interface DerivedParticipationMetrics {
   lifetimeEvaluationCount: number;
   /** Distinct logical encounters (Amalgamations) evaluated at least once */
   distinctAmalgamationsEvaluated: number;
-  /** Distinct configurations (AmalgamationVersions) evaluated at least once */
+  /** Distinct canonical concept configurations (by sorted concept IDs) evaluated at least once */
   distinctConfigurationsEvaluated: number;
-  /** First recorded "potentially_novel_meaningful" proposals per canonical configuration in this local universe */
+  /** Distinct version records (AmalgamationVersions) evaluated at least once */
+  distinctVersionsEvaluated: number;
+  /** Explicit first-recorded local pioneer proposals per canonical configuration */
   pioneerProposalsLocal: number;
+  /** Total immutable conception / research notes recorded */
+  conceptionNotesCount: number;
   /** Total transitions between recorded classifications on the same configuration */
   positionChanges: number;
   /** Position changes accompanied by a written rationale */
@@ -276,6 +309,32 @@ export interface DerivedParticipationMetrics {
   totalSeedDisciplinesCount: number;
   /** Breakdown of coverage per discipline */
   disciplineCoverage: DisciplineCoverage[];
-  /** Distribution of latest recorded classifications across evaluated configurations */
+  /** Distribution of latest recorded classifications across distinct canonical configurations */
   latestClassificationBreakdown: Record<EvaluationClassification, number>;
+}
+
+/**
+ * Honest local activity summary for a canonical configuration shown in The Dance
+ * activity strip (D05) without exposing pre-vote distributions or synthetic consensus.
+ */
+export interface CanonicalActivitySummary {
+  canonicalConceptKey: string;
+  /** Raw evaluation events recorded locally on this exact canonical configuration */
+  evaluationEventCount: number;
+  /** Distinct local evaluators (0 or 1 in local-only prototype; never fabricated) */
+  distinctLocalParticipants: number;
+  /** Timestamped conception notes recorded on this canonical configuration */
+  conceptionNoteCount: number;
+  /** Number of versions/branches associated with this encounter lineage */
+  branchCount: number;
+  /** True when an explicit local pioneer proposal has already been recorded for this canonical key */
+  hasExplicitPioneerProposal: boolean;
+  /** Timestamp of the earliest explicit local pioneer proposal on this canonical key, if any */
+  firstPioneerProposalAt?: string;
+  /** True when this canonical key has no prior explicit pioneer proposal in this local universe */
+  isPioneerEligibleLocal: boolean;
+  /** True when no evaluation has ever been recorded on this canonical key locally */
+  isUnexaminedLocal: boolean;
+  /** Timestamp of earliest encounter or observation on this canonical key */
+  firstEncounteredAt?: string;
 }

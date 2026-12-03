@@ -4,19 +4,28 @@ import {
   SEED_CONCEPTS,
   SEED_DISCIPLINES,
 } from "../concept-banks";
-import { getLatestEvaluationForVersion } from "../evaluations";
 import type {
   Concept,
   DerivedParticipationMetrics,
   DisciplineCoverage,
   DisciplineId,
+  Evaluation,
   EvaluationClassification,
   LocalUniverseState,
 } from "../types";
 
 /**
  * Derives all local intellectual participation counters strictly from stored
- * entities and events (docs/REPUTATION.md & docs/ARCHITECTURE.md).
+ * entities and events (docs/REPUTATION.md, docs/ARCHITECTURE.md, docs/milestones/M0.1_THE_DANCE.md).
+ *
+ * Milestone 0.1 refinements:
+ * 1. `distinctConfigurationsEvaluated` counts unique canonical concept sets
+ *    (`canonicalConceptKey`), preventing double-counting when the same concept
+ *    combination is encountered in separate sessions, while `distinctVersionsEvaluated`
+ *    retains the per-version count.
+ * 2. `pioneerProposalsLocal` counts only explicit local pioneer proposals
+ *    (`isExplicitPioneerProposal === true`), deduplicated to the first explicit
+ *    proposal per canonical configuration within this local universe.
  *
  * Intentionally excludes any universal reputation score or ranking.
  */
@@ -38,31 +47,42 @@ export function deriveParticipationMetrics(
   const nonDemoVersions = state.versions.filter(
     (v) => !demoAmalgamationIds.has(v.amalgamationId)
   );
+  const nonDemoNotes = (state.conceptionNotes ?? []).filter(
+    (n) => !demoAmalgamationIds.has(n.amalgamationId)
+  );
   const versionById = new Map(nonDemoVersions.map((v) => [v.id, v]));
 
   const lifetimeEvaluationCount = nonDemoEvaluations.length;
 
   const evaluatedAmalgamationIds = new Set<string>();
   const evaluatedVersionIds = new Set<string>();
+  const evaluatedCanonicalKeys = new Set<string>();
 
-  for (const evaluation of nonDemoEvaluations) {
-    evaluatedAmalgamationIds.add(evaluation.amalgamationId);
-    evaluatedVersionIds.add(evaluation.versionId);
-  }
+  // Track chronologically latest evaluation per distinct canonical configuration
+  const latestByCanonicalKey = new Map<string, Evaluation>();
 
-  // Pioneer proposals within the local universe:
-  // Count distinct canonical configurations for which the user recorded a first
-  // "potentially_novel_meaningful" proposal in this local universe (not a claim
-  // of worldwide priority, per docs/REPUTATION.md).
-  const pioneerCanonicalKeys = new Set<string>();
   const chronologicalEvaluations = [...nonDemoEvaluations].sort((a, b) =>
     a.createdAt.localeCompare(b.createdAt)
   );
+
+  // Explicit local pioneer proposals: first explicit proposal per canonical key
+  const pioneerCanonicalKeys = new Set<string>();
+
   for (const evaluation of chronologicalEvaluations) {
-    if (evaluation.classification === "potentially_novel_meaningful") {
-      const version = versionById.get(evaluation.versionId);
-      if (version) {
-        pioneerCanonicalKeys.add(version.canonicalConceptKey);
+    evaluatedAmalgamationIds.add(evaluation.amalgamationId);
+    evaluatedVersionIds.add(evaluation.versionId);
+
+    const version = versionById.get(evaluation.versionId);
+    if (version) {
+      const key = version.canonicalConceptKey;
+      evaluatedCanonicalKeys.add(key);
+      latestByCanonicalKey.set(key, evaluation);
+
+      if (
+        evaluation.isExplicitPioneerProposal === true &&
+        evaluation.classification === "potentially_novel_meaningful"
+      ) {
+        pioneerCanonicalKeys.add(key);
       }
     }
   }
@@ -81,7 +101,7 @@ export function deriveParticipationMetrics(
     (v) => v.parentVersionId !== null && Boolean(v.addedConceptId)
   ).length;
 
-  // Latest classification distribution across distinct evaluated configurations
+  // Latest classification distribution across distinct canonical configurations
   const latestClassificationBreakdown: Record<EvaluationClassification, number> =
     {
       already_established: 0,
@@ -91,11 +111,8 @@ export function deriveParticipationMetrics(
       insufficient_information: 0,
     };
 
-  for (const versionId of Array.from(evaluatedVersionIds)) {
-    const latest = getLatestEvaluationForVersion(versionId, nonDemoEvaluations);
-    if (latest) {
-      latestClassificationBreakdown[latest.classification] += 1;
-    }
+  for (const latest of Array.from(latestByCanonicalKey.values())) {
+    latestClassificationBreakdown[latest.classification] += 1;
   }
 
   // Concepts & disciplines investigated against versioned seed bank denominators
@@ -148,8 +165,10 @@ export function deriveParticipationMetrics(
   return {
     lifetimeEvaluationCount,
     distinctAmalgamationsEvaluated: evaluatedAmalgamationIds.size,
-    distinctConfigurationsEvaluated: evaluatedVersionIds.size,
+    distinctConfigurationsEvaluated: evaluatedCanonicalKeys.size,
+    distinctVersionsEvaluated: evaluatedVersionIds.size,
     pioneerProposalsLocal: pioneerCanonicalKeys.size,
+    conceptionNotesCount: nonDemoNotes.length,
     positionChanges,
     reasonedPositionChanges,
     accretionContributions,

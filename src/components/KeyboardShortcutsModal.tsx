@@ -14,6 +14,10 @@ interface KeyboardShortcutsModalProps {
 }
 
 const SHORTCUTS = [
+  { key: "[ / ←", description: "Toggle Left drawer (Investigation, Notes & Lineage)" },
+  { key: "] / →", description: "Toggle Right drawer (Independent Evaluation)" },
+  { key: "Esc", description: "Dismiss open drawer or dialog" },
+  { key: "L", description: "Toggle between The Dance (immersive) and Split layout" },
   { key: "R", description: "Initiate a new Random Mode encounter" },
   { key: "I", description: "Open 'Introduce a concept' (Accretion) modal" },
   { key: "1", description: "Switch to Encounter Observatory" },
@@ -22,7 +26,6 @@ const SHORTCUTS = [
   { key: "4", description: "Switch to Concept Bank Explorer" },
   { key: "5", description: "Switch to Guided Sailboat Demonstration" },
   { key: "?", description: "Toggle this keyboard shortcuts reference" },
-  { key: "Esc", description: "Close open dialogs" },
 ];
 
 export function KeyboardShortcutsModal({
@@ -45,14 +48,14 @@ export function KeyboardShortcutsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ul className="mt-1 space-y-2">
+        <ul className="mt-1 max-h-[65vh] space-y-2 overflow-y-auto pr-1">
           {SHORTCUTS.map((item) => (
             <li
               key={item.key}
               className="flex items-center justify-between gap-3 rounded-lg border border-slate-400/10 bg-slate-950/60 px-3 py-2 text-xs"
             >
               <span className="text-slate-300">{item.description}</span>
-              <kbd className="font-mono-meta rounded border border-amber-300/35 bg-amber-300/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+              <kbd className="font-mono-meta shrink-0 rounded border border-amber-300/35 bg-amber-300/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 {item.key}
               </kbd>
             </li>

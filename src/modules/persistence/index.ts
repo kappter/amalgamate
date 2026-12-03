@@ -4,6 +4,7 @@ import {
   type Amalgamation,
   type AmalgamationVersion,
   type Concept,
+  type ConceptionNote,
   type Evaluation,
   type EvaluationClassification,
   type IntellectualEvent,
@@ -95,6 +96,20 @@ function isValidEvaluation(value: unknown): value is Evaluation {
   );
 }
 
+function isValidConceptionNote(value: unknown): value is ConceptionNote {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.amalgamationId === "string" &&
+    typeof value.versionId === "string" &&
+    typeof value.canonicalConceptKey === "string" &&
+    typeof value.content === "string" &&
+    value.content.trim().length > 0 &&
+    typeof value.createdAt === "string"
+  );
+}
+
 function isValidConcept(value: unknown): value is Concept {
   if (!isRecord(value)) return false;
   return (
@@ -131,6 +146,7 @@ export function createEmptyUniverseState(
     amalgamations: [],
     versions: [],
     evaluations: [],
+    conceptionNotes: [],
     customConcepts: [],
     investigatedConceptIds: [],
     events: [],
@@ -141,6 +157,7 @@ export function createEmptyUniverseState(
 
 /**
  * Validates and normalizes parsed JSON into a referentially consistent LocalUniverseState.
+ * Backwards-compatible with Milestone 0 backups that predate `conceptionNotes`.
  * When strict=true (used for explicit JSON import), throws descriptive errors on
  * unsupported future schema versions or malformed records.
  */
@@ -182,6 +199,9 @@ export function hydrateUniverseState(
     : [];
   const rawVersions = Array.isArray(raw.versions) ? raw.versions : [];
   const rawEvaluations = Array.isArray(raw.evaluations) ? raw.evaluations : [];
+  const rawConceptionNotes = Array.isArray(raw.conceptionNotes)
+    ? raw.conceptionNotes
+    : [];
   const rawCustomConcepts = Array.isArray(raw.customConcepts)
     ? raw.customConcepts
     : [];
@@ -196,6 +216,9 @@ export function hydrateUniverseState(
     }
     if (!rawEvaluations.every(isValidEvaluation)) {
       throw new Error("Backup contains malformed evaluation records.");
+    }
+    if (!rawConceptionNotes.every(isValidConceptionNote)) {
+      throw new Error("Backup contains malformed conception note records.");
     }
     if (!rawCustomConcepts.every(isValidConcept)) {
       throw new Error("Backup contains malformed custom concept records.");
@@ -216,6 +239,18 @@ export function hydrateUniverseState(
     const version = versionMap.get(ev.versionId);
     return Boolean(version && version.amalgamationId === ev.amalgamationId);
   });
+
+  // Keep only conception notes whose versionId exists and belongs to the same amalgamationId
+  const conceptionNotes = rawConceptionNotes
+    .filter(isValidConceptionNote)
+    .filter((note) => {
+      const version = versionMap.get(note.versionId);
+      return Boolean(version && version.amalgamationId === note.amalgamationId);
+    })
+    .map((note) => ({
+      ...note,
+      isInitialObservation: Boolean(note.isInitialObservation),
+    }));
 
   const customConcepts = rawCustomConcepts.filter(isValidConcept);
   const events = rawEvents.filter(isValidEvent);
@@ -276,6 +311,7 @@ export function hydrateUniverseState(
     amalgamations,
     versions,
     evaluations,
+    conceptionNotes,
     customConcepts,
     investigatedConceptIds,
     events,

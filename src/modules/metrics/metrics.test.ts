@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createUserProposedConcept, SEED_CONCEPTS } from "../concept-banks";
-import { recordEvaluation } from "../evaluations";
+import { createConceptionNote, recordEvaluation } from "../evaluations";
 import {
   branchConfigurationByAccretion,
   createRootEncounter,
@@ -28,8 +28,8 @@ function createMemoryStorage(): StorageAdapter {
   };
 }
 
-describe("Derived participation metrics", () => {
-  it("reconciles lifetime evaluations, distinct amalgamations, pioneers, position changes, accretions, and discipline coverage", () => {
+describe("Derived participation metrics & persistence (M0 + M0.1 refinements)", () => {
+  it("reconciles lifetime evaluations, canonical configurations, explicit pioneers, conception notes, position changes, accretions, and discipline coverage", () => {
     const state = createEmptyUniverseState("2026-12-02T12:00:00.000Z");
 
     // Encounter 1: Resonance (physics) + Counterpoint (music)
@@ -65,6 +65,16 @@ describe("Derived participation metrics", () => {
       now: "2026-12-02T12:04:00.000Z",
     });
 
+    // Conception note on enc1 v1
+    const note1 = createConceptionNote({
+      amalgamationId: enc1.amalgamation.id,
+      versionId: enc1.version.id,
+      canonicalConceptKey: enc1.version.canonicalConceptKey,
+      content: "Noticing standing-wave analogies in polyphonic voice leading.",
+      existingNotes: [],
+      now: "2026-12-02T12:04:30.000Z",
+    });
+
     // Evaluations:
     // 1) enc1 v1: insufficient_information
     const e1 = recordEvaluation({
@@ -83,15 +93,16 @@ describe("Derived participation metrics", () => {
       existingEvaluations: [e1],
       now: "2026-12-02T12:06:00.000Z",
     });
-    // 3) enc1 v2: potentially_novel_meaningful (pioneer proposal #1)
+    // 3) enc1 v2: potentially_novel_meaningful WITH explicit pioneer opt-in (pioneer #1)
     const e3 = recordEvaluation({
       amalgamationId: enc1.amalgamation.id,
       versionId: enc1v2.id,
       classification: "potentially_novel_meaningful",
+      isExplicitPioneerProposal: true,
       existingEvaluations: [e1, e2],
       now: "2026-12-02T12:07:00.000Z",
     });
-    // 4) enc2 v1: potentially_novel_meaningful (pioneer proposal #2)
+    // 4) enc2 v1: potentially_novel_meaningful WITHOUT explicit pioneer opt-in (NOT counted as pioneer!)
     const e4 = recordEvaluation({
       amalgamationId: enc2.amalgamation.id,
       versionId: enc2.version.id,
@@ -103,6 +114,7 @@ describe("Derived participation metrics", () => {
     state.amalgamations = [enc1.amalgamation, enc2.amalgamation];
     state.versions = [enc1.version, enc1v2, enc2.version];
     state.evaluations = [e1, e2, e3, e4];
+    state.conceptionNotes = [note1];
     state.customConcepts = [customConcept];
     state.investigatedConceptIds = [
       "concept_phys_resonance",
@@ -116,7 +128,10 @@ describe("Derived participation metrics", () => {
     expect(metrics.lifetimeEvaluationCount).toBe(4);
     expect(metrics.distinctAmalgamationsEvaluated).toBe(2);
     expect(metrics.distinctConfigurationsEvaluated).toBe(3);
-    expect(metrics.pioneerProposalsLocal).toBe(2);
+    expect(metrics.distinctVersionsEvaluated).toBe(3);
+    // Only e3 explicitly opted into local pioneer proposal; e4 did not
+    expect(metrics.pioneerProposalsLocal).toBe(1);
+    expect(metrics.conceptionNotesCount).toBe(1);
     expect(metrics.positionChanges).toBe(1);
     expect(metrics.reasonedPositionChanges).toBe(1);
     expect(metrics.accretionContributions).toBe(1);
@@ -124,13 +139,9 @@ describe("Derived participation metrics", () => {
     expect(metrics.conceptsInvestigatedCount).toBe(4);
     expect(metrics.seedConceptsInvestigatedCount).toBe(3);
     expect(metrics.totalSeedConceptsCount).toBe(SEED_CONCEPTS.length);
-    // Physics, Music, Biology, Engineering (from custom concept) = 4 distinct disciplines
     expect(metrics.disciplinesInvestigatedCount).toBe(4);
-    // Only 3 seed disciplines have investigated seed concepts (never inflated by custom proposals)
     expect(metrics.seedDisciplinesInvestigatedCount).toBe(3);
 
-    // Latest breakdown across the 3 distinct evaluated configurations:
-    // enc1 v1 -> already_established; enc1 v2 -> potentially_novel_meaningful; enc2 v1 -> potentially_novel_meaningful
     expect(metrics.latestClassificationBreakdown.already_established).toBe(1);
     expect(
       metrics.latestClassificationBreakdown.potentially_novel_meaningful
@@ -140,25 +151,96 @@ describe("Derived participation metrics", () => {
     );
   });
 
-  it("persists cleanly to storage and round-trips through JSON export/import", () => {
+  it("deduplicates distinctConfigurationsEvaluated by canonicalConceptKey across repeat encounters", () => {
+    const state = createEmptyUniverseState("2026-12-03T09:00:00.000Z");
+
+    // Two separate encounters of the exact same concept pair in reversed order
+    const encA = createRootEncounter({
+      conceptIds: ["concept_phys_resonance", "concept_mus_counterpoint"],
+      mode: "random",
+      now: "2026-12-03T09:01:00.000Z",
+    });
+    const encB = createRootEncounter({
+      conceptIds: ["concept_mus_counterpoint", "concept_phys_resonance"],
+      mode: "focus",
+      focusDiscipline: "music",
+      anchoredConceptId: "concept_mus_counterpoint",
+      now: "2026-12-03T09:02:00.000Z",
+    });
+
+    const evalA = recordEvaluation({
+      amalgamationId: encA.amalgamation.id,
+      versionId: encA.version.id,
+      classification: "potentially_novel_meaningful",
+      isExplicitPioneerProposal: true,
+      existingEvaluations: [],
+      now: "2026-12-03T09:03:00.000Z",
+    });
+    const evalB = recordEvaluation({
+      amalgamationId: encB.amalgamation.id,
+      versionId: encB.version.id,
+      classification: "already_established",
+      existingEvaluations: [evalA],
+      now: "2026-12-03T09:04:00.000Z",
+    });
+
+    state.amalgamations = [encA.amalgamation, encB.amalgamation];
+    state.versions = [encA.version, encB.version];
+    state.evaluations = [evalA, evalB];
+
+    const metrics = deriveParticipationMetrics(state);
+    expect(metrics.lifetimeEvaluationCount).toBe(2);
+    expect(metrics.distinctAmalgamationsEvaluated).toBe(2);
+    // Two distinct version records were evaluated, but only ONE canonical concept configuration!
+    expect(metrics.distinctVersionsEvaluated).toBe(2);
+    expect(metrics.distinctConfigurationsEvaluated).toBe(1);
+    expect(metrics.pioneerProposalsLocal).toBe(1);
+    // Latest judgment for this canonical configuration is evalB (already_established)
+    expect(metrics.latestClassificationBreakdown.already_established).toBe(1);
+    expect(
+      metrics.latestClassificationBreakdown.potentially_novel_meaningful
+    ).toBe(0);
+  });
+
+  it("persists conception notes and round-trips through JSON export/import, including legacy M0 backups", () => {
     const storage = createMemoryStorage();
-    const state = createEmptyUniverseState("2026-12-02T12:00:00.000Z");
+    const state = createEmptyUniverseState("2026-12-03T12:00:00.000Z");
     const enc = createRootEncounter({
       conceptIds: ["concept_phil_falsifiability", "concept_art_kintsugi"],
       mode: "random",
+      now: "2026-12-03T12:01:00.000Z",
     });
+    const note = createConceptionNote({
+      amalgamationId: enc.amalgamation.id,
+      versionId: enc.version.id,
+      canonicalConceptKey: enc.version.canonicalConceptKey,
+      content: "Repairing broken hypotheses visibly like golden seams.",
+      existingNotes: [],
+      now: "2026-12-03T12:02:00.000Z",
+    });
+
     state.amalgamations = [enc.amalgamation];
     state.versions = [enc.version];
+    state.conceptionNotes = [note];
     state.investigatedConceptIds = ["concept_phil_falsifiability"];
 
     expect(saveLocalUniverseState(state, storage)).toBe(true);
     const loaded = loadLocalUniverseState(storage);
     expect(loaded.amalgamations).toHaveLength(1);
-    expect(loaded.investigatedConceptIds).toEqual(["concept_phil_falsifiability"]);
+    expect(loaded.conceptionNotes).toHaveLength(1);
+    expect(loaded.conceptionNotes[0].createdAt).toBe("2026-12-03T12:02:00.000Z");
 
     const exported = exportUniverseJson(loaded);
     const reimported = importUniverseJson(exported);
-    expect(reimported.versions[0].canonicalConceptKey).toBe(
+    expect(reimported.conceptionNotes).toHaveLength(1);
+    expect(reimported.conceptionNotes[0].content).toContain("golden seams");
+
+    // Backwards compatibility: Milestone 0 backup without `conceptionNotes` imports cleanly
+    const legacyM0 = JSON.parse(exported);
+    delete legacyM0.conceptionNotes;
+    const importedLegacy = importUniverseJson(JSON.stringify(legacyM0));
+    expect(importedLegacy.conceptionNotes).toEqual([]);
+    expect(importedLegacy.versions[0].canonicalConceptKey).toBe(
       enc.version.canonicalConceptKey
     );
   });
@@ -187,6 +269,17 @@ describe("Derived participation metrics", () => {
     expect(() =>
       importUniverseJson(JSON.stringify({ amalgamations: [null], versions: [] }))
     ).toThrow(/malformed amalgamation/i);
+
+    expect(() =>
+      importUniverseJson(
+        JSON.stringify({
+          schemaVersion: 1,
+          amalgamations: [],
+          versions: [],
+          conceptionNotes: [{ id: "" }],
+        })
+      )
+    ).toThrow(/malformed conception note/i);
 
     expect(() =>
       importUniverseJson(

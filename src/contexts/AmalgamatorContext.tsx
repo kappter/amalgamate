@@ -17,6 +17,9 @@ import {
   generateRandomEncounter,
 } from "@/modules/encounters";
 import {
+  createConceptionNote,
+  getCanonicalActivitySummary,
+  getConceptionNotesForVersion,
   getEvaluationsForVersion,
   getLatestEvaluationForVersion,
   recordEvaluation,
@@ -39,7 +42,9 @@ import {
 import type {
   Amalgamation,
   AmalgamationVersion,
+  CanonicalActivitySummary,
   Concept,
+  ConceptionNote,
   ConstituentRole,
   DerivedParticipationMetrics,
   DifficultyTier,
@@ -60,7 +65,9 @@ export interface AmalgamatorContextValue {
   activeAmalgamationVersions: AmalgamationVersion[];
   activeAncestry: AmalgamationVersion[];
   activeVersionEvaluations: Evaluation[];
+  activeVersionConceptionNotes: ConceptionNote[];
   activeLatestEvaluation: Evaluation | undefined;
+  activeActivitySummary: CanonicalActivitySummary | null;
   metrics: DerivedParticipationMetrics;
   storageWarning: string | null;
   startRandomEncounter: () => AmalgamationVersion;
@@ -69,11 +76,13 @@ export interface AmalgamatorContextValue {
     preferCrossDisciplinary?: boolean
   ) => AmalgamationVersion;
   inspectConcept: (conceptId: string) => void;
+  recordConceptionNote: (content: string) => ConceptionNote | null;
   submitEvaluation: (input: {
     classification: EvaluationClassification;
     proposedAction?: ProposedNextAction;
     confidence?: number;
     rationale?: string;
+    isExplicitPioneerProposal?: boolean;
   }) => Evaluation | null;
   accreteExistingConcept: (input: {
     conceptId: string;
@@ -104,9 +113,7 @@ export function AmalgamatorProvider({
 }) {
   const [state, setState] = useState<LocalUniverseState>(() => {
     const loaded = loadLocalUniverseState();
-    // If the user has never initiated an encounter yet, seed an initial random
-    // encounter cleanly on first boot so the stage is immediately welcoming,
-    // without fabricating any evaluations.
+    // Seed a welcoming first encounter on clean boot without fabricating any evaluations
     if (loaded.amalgamations.length === 0) {
       const available = getAllAvailableConcepts(loaded.customConcepts);
       const pair = generateRandomEncounter(available);
@@ -187,10 +194,23 @@ export function AmalgamatorProvider({
     return getEvaluationsForVersion(activeVersion.id, state.evaluations);
   }, [activeVersion, state.evaluations]);
 
+  const activeVersionConceptionNotes = useMemo(() => {
+    if (!activeVersion) return [];
+    return getConceptionNotesForVersion(
+      activeVersion.id,
+      state.conceptionNotes
+    );
+  }, [activeVersion, state.conceptionNotes]);
+
   const activeLatestEvaluation = useMemo(() => {
     if (!activeVersion) return undefined;
     return getLatestEvaluationForVersion(activeVersion.id, state.evaluations);
   }, [activeVersion, state.evaluations]);
+
+  const activeActivitySummary = useMemo(() => {
+    if (!activeVersion) return null;
+    return getCanonicalActivitySummary(activeVersion, state);
+  }, [activeVersion, state]);
 
   const metrics = useMemo(
     () => deriveParticipationMetrics(state, SAILBOAT_CONCEPT_LIST),
@@ -309,12 +329,59 @@ export function AmalgamatorProvider({
     [catalog]
   );
 
+  const recordConceptionNote = useCallback(
+    (content: string) => {
+      if (!activeAmalgamation || !activeVersion) return null;
+      const trimmed = content.trim();
+      if (!trimmed) return null;
+
+      const now = new Date().toISOString();
+      const note = createConceptionNote({
+        amalgamationId: activeAmalgamation.id,
+        versionId: activeVersion.id,
+        canonicalConceptKey: activeVersion.canonicalConceptKey,
+        content: trimmed,
+        existingNotes: state.conceptionNotes,
+        universeId: state.universeId,
+        now,
+      });
+
+      const event: IntellectualEvent = {
+        id: generateStableId("evt"),
+        universeId: state.universeId,
+        type: "conception_noted",
+        timestamp: now,
+        amalgamationId: activeAmalgamation.id,
+        versionId: activeVersion.id,
+        noteId: note.id,
+        metadata: {
+          isInitialObservation: note.isInitialObservation,
+          canonicalConceptKey: activeVersion.canonicalConceptKey,
+        },
+      };
+
+      setState((prev) => ({
+        ...prev,
+        conceptionNotes: [...prev.conceptionNotes, note],
+        amalgamations: prev.amalgamations.map((a) =>
+          a.id === activeAmalgamation.id ? { ...a, updatedAt: now } : a
+        ),
+        events: [...prev.events, event],
+        updatedAt: now,
+      }));
+
+      return note;
+    },
+    [activeAmalgamation, activeVersion, state.conceptionNotes, state.universeId]
+  );
+
   const submitEvaluation = useCallback(
     (input: {
       classification: EvaluationClassification;
       proposedAction?: ProposedNextAction;
       confidence?: number;
       rationale?: string;
+      isExplicitPioneerProposal?: boolean;
     }) => {
       if (!activeAmalgamation || !activeVersion) return null;
 
@@ -326,6 +393,7 @@ export function AmalgamatorProvider({
         proposedAction: input.proposedAction,
         confidence: input.confidence,
         rationale: input.rationale,
+        isExplicitPioneerProposal: input.isExplicitPioneerProposal,
         existingEvaluations: state.evaluations,
         universeId: state.universeId,
         now,
@@ -343,9 +411,28 @@ export function AmalgamatorProvider({
           metadata: {
             classification: created.classification,
             hasRationale: Boolean(created.rationale),
+            isExplicitPioneerProposal: Boolean(
+              created.isExplicitPioneerProposal
+            ),
           },
         },
       ];
+
+      if (created.isExplicitPioneerProposal) {
+        newEvents.push({
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "pioneer_proposal_recorded",
+          timestamp: now,
+          amalgamationId: activeAmalgamation.id,
+          versionId: activeVersion.id,
+          evaluationId: created.id,
+          metadata: {
+            canonicalConceptKey: activeVersion.canonicalConceptKey,
+            hasRationale: Boolean(created.rationale),
+          },
+        });
+      }
 
       if (created.isPositionChange) {
         newEvents.push({
@@ -586,12 +673,15 @@ export function AmalgamatorProvider({
     activeAmalgamationVersions,
     activeAncestry,
     activeVersionEvaluations,
+    activeVersionConceptionNotes,
     activeLatestEvaluation,
+    activeActivitySummary,
     metrics,
     storageWarning,
     startRandomEncounter,
     startFocusEncounter,
     inspectConcept,
+    recordConceptionNote,
     submitEvaluation,
     accreteExistingConcept,
     accreteCustomConcept,

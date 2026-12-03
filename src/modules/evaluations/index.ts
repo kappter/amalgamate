@@ -2,10 +2,21 @@ import { generateStableId } from "../lineage";
 import {
   DEFAULT_UNIVERSE_ID,
   SCHEMA_VERSION,
+  type AmalgamationVersion,
+  type CanonicalActivitySummary,
+  type ConceptionNote,
   type Evaluation,
   type EvaluationClassification,
+  type LocalUniverseState,
   type ProposedNextAction,
 } from "../types";
+
+/**
+ * Proposed concise justification character limit from docs/THE_DANCE.md (D07).
+ * Configurable pending community review; longer thoughts belong in separate
+ * timestamped Conception / Research Notes (D08).
+ */
+export const DEFAULT_RATIONALE_MAX_CHARS = 280;
 
 export interface ClassificationMeta {
   id: EvaluationClassification;
@@ -110,8 +121,32 @@ export function getNextActionMeta(
 }
 
 /**
+ * Validates optional concise justification against the configurable character cap (D07).
+ */
+export function normalizeConciseRationale(
+  rationale?: string,
+  maxChars: number = DEFAULT_RATIONALE_MAX_CHARS
+): {
+  value?: string;
+  length: number;
+  remaining: number;
+  exceedsLimit: boolean;
+} {
+  const trimmed = rationale?.trim() ?? "";
+  const length = trimmed.length;
+  const remaining = maxChars - length;
+  const exceedsLimit = length > maxChars;
+  return {
+    value: length > 0 ? trimmed : undefined,
+    length,
+    remaining,
+    exceedsLimit,
+  };
+}
+
+/**
  * Returns all evaluations recorded for a specific configuration version, ordered oldest to newest.
- * Note: strictly scoped by versionId so parent votes never bleed into branched configurations.
+ * Strictly scoped by versionId so parent votes never bleed into branched configurations.
  */
 export function getEvaluationsForVersion(
   versionId: string,
@@ -134,9 +169,61 @@ export function getLatestEvaluationForVersion(
 }
 
 /**
+ * Returns all conception notes recorded for a specific version, ordered oldest to newest.
+ */
+export function getConceptionNotesForVersion(
+  versionId: string,
+  allNotes: readonly ConceptionNote[]
+): ConceptionNote[] {
+  return allNotes
+    .filter((n) => n.versionId === versionId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Creates an immutable timestamped conception/research note (D08).
+ * Never overwrites earlier observations; marks whether this is the first note
+ * recorded on this version.
+ */
+export function createConceptionNote(input: {
+  amalgamationId: string;
+  versionId: string;
+  canonicalConceptKey: string;
+  content: string;
+  existingNotes: readonly ConceptionNote[];
+  universeId?: string;
+  now?: string;
+  id?: string;
+}): ConceptionNote {
+  const trimmed = input.content.trim();
+  if (!trimmed) {
+    throw new Error("Conception note content cannot be empty.");
+  }
+  const priorNotesOnVersion = getConceptionNotesForVersion(
+    input.versionId,
+    input.existingNotes
+  );
+
+  return {
+    id: input.id ?? generateStableId("note"),
+    universeId: input.universeId ?? DEFAULT_UNIVERSE_ID,
+    amalgamationId: input.amalgamationId,
+    versionId: input.versionId,
+    canonicalConceptKey: input.canonicalConceptKey,
+    content: trimmed,
+    isInitialObservation: priorNotesOnVersion.length === 0,
+    createdAt: input.now ?? new Date().toISOString(),
+    schemaVersion: SCHEMA_VERSION,
+  };
+}
+
+/**
  * Records a new immutable evaluation on a specific AmalgamationVersion.
  * Automatically detects whether the user changed position from their prior
  * recorded evaluation on this exact version without overwriting earlier entries.
+ *
+ * Explicit pioneer proposals (docs/INTELLECTUAL_LINEAGE.md) are opt-in and only
+ * permitted when classification === "potentially_novel_meaningful".
  */
 export function recordEvaluation(input: {
   amalgamationId: string;
@@ -145,6 +232,8 @@ export function recordEvaluation(input: {
   proposedAction?: ProposedNextAction;
   confidence?: number;
   rationale?: string;
+  maxRationaleChars?: number;
+  isExplicitPioneerProposal?: boolean;
   existingEvaluations: readonly Evaluation[];
   universeId?: string;
   now?: string;
@@ -162,6 +251,18 @@ export function recordEvaluation(input: {
       ? Math.max(0, Math.min(100, Math.round(input.confidence)))
       : undefined;
 
+  const maxChars = input.maxRationaleChars ?? DEFAULT_RATIONALE_MAX_CHARS;
+  const rationaleCheck = normalizeConciseRationale(input.rationale, maxChars);
+  if (rationaleCheck.exceedsLimit) {
+    throw new Error(
+      `Concise justification exceeds ${maxChars} characters (${rationaleCheck.length}/${maxChars}). Save longer thoughts in Research Notes.`
+    );
+  }
+
+  const explicitPioneer =
+    Boolean(input.isExplicitPioneerProposal) &&
+    input.classification === "potentially_novel_meaningful";
+
   return {
     id: input.id ?? generateStableId("eval"),
     universeId: input.universeId ?? DEFAULT_UNIVERSE_ID,
@@ -170,10 +271,73 @@ export function recordEvaluation(input: {
     classification: input.classification,
     proposedAction: input.proposedAction,
     confidence: clampedConfidence,
-    rationale: input.rationale?.trim() || undefined,
+    rationale: rationaleCheck.value,
+    isExplicitPioneerProposal: explicitPioneer ? true : undefined,
     isPositionChange,
     previousClassification: isPositionChange ? prior?.classification : undefined,
     createdAt: input.now ?? new Date().toISOString(),
     schemaVersion: SCHEMA_VERSION,
+  };
+}
+
+/**
+ * Derives an honest, local-only activity summary for a configuration's canonical
+ * concept set (D05). Exposes zero vote distributions or fabricated community data.
+ */
+export function getCanonicalActivitySummary(
+  version: AmalgamationVersion,
+  state: Pick<
+    LocalUniverseState,
+    "amalgamations" | "versions" | "evaluations" | "conceptionNotes"
+  >
+): CanonicalActivitySummary {
+  const demoAmalgamationIds = new Set(
+    state.amalgamations.filter((a) => a.isDemo).map((a) => a.id)
+  );
+
+  const matchingVersions = state.versions.filter(
+    (v) =>
+      !demoAmalgamationIds.has(v.amalgamationId) &&
+      v.canonicalConceptKey === version.canonicalConceptKey
+  );
+  const matchingVersionIds = new Set(matchingVersions.map((v) => v.id));
+
+  const matchingEvaluations = state.evaluations
+    .filter(
+      (e) =>
+        !demoAmalgamationIds.has(e.amalgamationId) &&
+        matchingVersionIds.has(e.versionId)
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const matchingNotes = state.conceptionNotes.filter(
+    (n) =>
+      !demoAmalgamationIds.has(n.amalgamationId) &&
+      n.canonicalConceptKey === version.canonicalConceptKey
+  );
+
+  const branchCount = state.versions.filter(
+    (v) => v.amalgamationId === version.amalgamationId
+  ).length;
+
+  const firstExplicitPioneer = matchingEvaluations.find(
+    (e) => e.isExplicitPioneerProposal === true
+  );
+
+  const earliestVersion = [...matchingVersions].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt)
+  )[0];
+
+  return {
+    canonicalConceptKey: version.canonicalConceptKey,
+    evaluationEventCount: matchingEvaluations.length,
+    distinctLocalParticipants: matchingEvaluations.length > 0 ? 1 : 0,
+    conceptionNoteCount: matchingNotes.length,
+    branchCount,
+    hasExplicitPioneerProposal: Boolean(firstExplicitPioneer),
+    firstPioneerProposalAt: firstExplicitPioneer?.createdAt,
+    isPioneerEligibleLocal: !firstExplicitPioneer,
+    isUnexaminedLocal: matchingEvaluations.length === 0,
+    firstEncounteredAt: earliestVersion?.createdAt ?? version.createdAt,
   };
 }

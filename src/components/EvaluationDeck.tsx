@@ -6,15 +6,20 @@ import {
   Info,
   Scale,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
+import { getContemplationPrompt } from "@/modules/dance/drawers";
 import {
+  DEFAULT_RATIONALE_MAX_CHARS,
   EVALUATION_CLASSIFICATIONS,
   getClassificationMeta,
   getNextActionMeta,
+  normalizeConciseRationale,
   PROPOSED_NEXT_ACTIONS,
 } from "@/modules/evaluations";
 import type {
   AmalgamationVersion,
+  CanonicalActivitySummary,
   Evaluation,
   EvaluationClassification,
   ProposedNextAction,
@@ -25,14 +30,18 @@ interface EvaluationDeckProps {
   version: AmalgamationVersion;
   evaluations: readonly Evaluation[];
   latestEvaluation?: Evaluation;
+  activitySummary?: CanonicalActivitySummary | null;
   uninspectedCount: number;
+  maxRationaleChars?: number;
   onSubmitEvaluation: (input: {
     classification: EvaluationClassification;
     proposedAction?: ProposedNextAction;
     confidence?: number;
     rationale?: string;
+    isExplicitPioneerProposal?: boolean;
   }) => void;
   onOpenAccretion?: () => void;
+  onOpenConceptionNotes?: () => void;
 }
 
 function formatTimestamp(iso: string): string {
@@ -52,9 +61,12 @@ export function EvaluationDeck({
   version,
   evaluations,
   latestEvaluation,
+  activitySummary,
   uninspectedCount,
+  maxRationaleChars = DEFAULT_RATIONALE_MAX_CHARS,
   onSubmitEvaluation,
   onOpenAccretion,
+  onOpenConceptionNotes,
 }: EvaluationDeckProps) {
   const [selectedClassification, setSelectedClassification] =
     useState<EvaluationClassification | null>(null);
@@ -64,17 +76,27 @@ export function EvaluationDeck({
   const [includeConfidence, setIncludeConfidence] = useState(false);
   const [confidence, setConfidence] = useState(60);
   const [rationale, setRationale] = useState("");
+  const [explicitPioneerProposal, setExplicitPioneerProposal] = useState(false);
   const [justSubmittedId, setJustSubmittedId] = useState<string | null>(null);
 
-  // Reset form cleanly whenever the user switches to a different configuration version
+  // Reset form cleanly only when switching to a different configuration version
+  // (closing/reopening the peripheral drawer keeps draft state intact!)
   useEffect(() => {
     setSelectedClassification(null);
     setProposedAction(undefined);
     setIncludeConfidence(false);
     setConfidence(60);
     setRationale("");
+    setExplicitPioneerProposal(false);
     setJustSubmittedId(null);
   }, [version.id]);
+
+  // Uncheck explicit pioneer proposal if user switches away from potentially_novel_meaningful
+  useEffect(() => {
+    if (selectedClassification !== "potentially_novel_meaningful") {
+      setExplicitPioneerProposal(false);
+    }
+  }, [selectedClassification]);
 
   const isRevising = Boolean(latestEvaluation);
   const willChangePosition =
@@ -82,21 +104,38 @@ export function EvaluationDeck({
     selectedClassification !== null &&
     latestEvaluation?.classification !== selectedClassification;
 
+  const rationaleCheck = normalizeConciseRationale(rationale, maxRationaleChars);
+  const canOfferPioneerProposal =
+    selectedClassification === "potentially_novel_meaningful" &&
+    (activitySummary ? activitySummary.isPioneerEligibleLocal : true);
+
+  const prompt = getContemplationPrompt({
+    uninspectedCount,
+    constituentCount: version.constituents.length,
+    isBranchedVersion: version.parentVersionId !== null,
+    evaluationEventCount: activitySummary?.evaluationEventCount ?? evaluations.length,
+    isUnexaminedLocal: activitySummary?.isUnexaminedLocal ?? evaluations.length === 0,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedClassification) return;
+    if (!selectedClassification || rationaleCheck.exceedsLimit) return;
 
     onSubmitEvaluation({
       classification: selectedClassification,
       proposedAction,
       confidence: includeConfidence ? confidence : undefined,
-      rationale: rationale.trim() || undefined,
+      rationale: rationaleCheck.value,
+      isExplicitPioneerProposal: canOfferPioneerProposal
+        ? explicitPioneerProposal
+        : undefined,
     });
 
     setJustSubmittedId(`${version.id}_${Date.now()}`);
     setRationale("");
     setProposedAction(undefined);
     setIncludeConfidence(false);
+    setExplicitPioneerProposal(false);
   };
 
   return (
@@ -114,8 +153,8 @@ export function EvaluationDeck({
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
             Form your own judgment on this specific configuration. You are never
-            expected to find a connection—a well-reasoned rejection or
-            uncertainty is a valuable outcome.
+            expected to find a connection—a reasoned rejection or open
+            uncertainty is a complete outcome.
           </p>
         </div>
 
@@ -135,18 +174,14 @@ export function EvaluationDeck({
         )}
       </div>
 
-      {/* Gentle non-blocking nudge to inspect unfamiliar concepts first */}
-      {uninspectedCount > 0 && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300/20 bg-amber-300/6 px-3 py-2 text-xs text-amber-100/90">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
-          <span>
-            {uninspectedCount === 1
-              ? "One concept in this encounter hasn't been inspected yet."
-              : `${uninspectedCount} concepts in this encounter haven't been inspected yet.`}{" "}
-            Consider reading each definition before recording your position.
-          </span>
+      {/* Contextual, nonblocking contemplation prompt (D06) */}
+      <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-300/22 bg-amber-300/7 px-3.5 py-2.5 text-xs text-amber-100/95">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+        <div>
+          <div className="font-semibold text-amber-200">{prompt.headline}</div>
+          <p className="mt-0.5 leading-relaxed text-slate-300">{prompt.body}</p>
         </div>
-      )}
+      </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
         {/* Five Required Classifications */}
@@ -195,7 +230,33 @@ export function EvaluationDeck({
           </div>
         </fieldset>
 
-        {/* Optional Second Dimension: Proposed Next Action (docs/GOVERNANCE.md) */}
+        {/* Explicit Local Pioneer Proposal Opt-In (docs/INTELLECTUAL_LINEAGE.md) */}
+        {canOfferPioneerProposal && (
+          <div className="rounded-xl border border-amber-300/30 bg-amber-300/8 p-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={explicitPioneerProposal}
+                onChange={(e) => setExplicitPioneerProposal(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-amber-400"
+              />
+              <div>
+                <div className="flex items-center gap-1.5 font-semibold text-amber-200">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Record as explicit pioneer proposal (local universe)</span>
+                </div>
+                <p className="mt-1 leading-relaxed text-slate-300">
+                  Marks this as your first explicit novel-relationship proposal
+                  for this configuration in your local universe. Device
+                  timestamps preserve personal lineage and do not establish
+                  worldwide originality.
+                </p>
+              </div>
+            </label>
+          </div>
+        )}
+
+        {/* Optional Second Dimension: Proposed Next Action */}
         <div>
           <span className="block text-xs font-medium text-slate-300">
             Proposed next direction{" "}
@@ -267,27 +328,81 @@ export function EvaluationDeck({
           )}
         </div>
 
-        {/* Optional Written Rationale */}
+        {/* Concise Optional Justification with Live 280-char Counter (D07) */}
         <div>
-          <label
-            htmlFor={`rationale-${version.id}`}
-            className="block text-xs font-medium text-slate-300"
-          >
-            Written rationale{" "}
-            <span className="font-normal text-slate-500">(optional)</span>
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={`rationale-${version.id}`}
+              className="block text-xs font-medium text-slate-300"
+            >
+              Concise justification{" "}
+              <span className="font-normal text-slate-500">(optional)</span>
+            </label>
+            <span
+              aria-live="polite"
+              className={cn(
+                "font-mono-meta text-[11px]",
+                rationaleCheck.exceedsLimit
+                  ? "font-semibold text-red-300"
+                  : rationaleCheck.remaining <= 30
+                    ? "text-amber-300"
+                    : "text-slate-400"
+              )}
+            >
+              {rationaleCheck.length} / {maxRationaleChars}
+            </span>
+          </div>
           <textarea
             id={`rationale-${version.id}`}
             rows={3}
             value={rationale}
             onChange={(e) => setRationale(e.target.value)}
+            aria-invalid={rationaleCheck.exceedsLimit}
             placeholder={
               willChangePosition
-                ? "What new perspective, boundary condition, or evidence prompted this revision?"
-                : "Explain why you see—or do not see—a relationship, or note what missing concept might change your mind..."
+                ? "Briefly note what new perspective, boundary condition, or evidence prompted this revision..."
+                : "Briefly explain why you see—or do not see—a relationship (up to 280 chars; use Moment of Conception notes for longer reflections)..."
             }
-            className="mt-1.5 w-full rounded-xl border border-slate-400/20 bg-slate-950/75 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-300/60 focus:outline-none"
+            className={cn(
+              "mt-1.5 w-full rounded-xl border bg-slate-950/75 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none",
+              rationaleCheck.exceedsLimit
+                ? "border-red-400/70 focus:border-red-400"
+                : "border-slate-400/20 focus:border-amber-300/60"
+            )}
           />
+          {rationaleCheck.exceedsLimit ? (
+            <p className="mt-1 text-xs text-red-300">
+              Concise justifications are capped at {maxRationaleChars}{" "}
+              characters (proposed limit). Trim by{" "}
+              {Math.abs(rationaleCheck.remaining)}{" "}
+              {Math.abs(rationaleCheck.remaining) === 1
+                ? "character"
+                : "characters"}
+              {onOpenConceptionNotes ? " or capture longer thoughts in " : "."}
+              {onOpenConceptionNotes && (
+                <button
+                  type="button"
+                  onClick={onOpenConceptionNotes}
+                  className="font-semibold text-sky-300 underline hover:text-sky-200"
+                >
+                  Moment of Conception notes
+                </button>
+              )}
+            </p>
+          ) : (
+            onOpenConceptionNotes && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Need room for longer research notes?{" "}
+                <button
+                  type="button"
+                  onClick={onOpenConceptionNotes}
+                  className="text-sky-300 hover:text-sky-200"
+                >
+                  Open Moment of Conception notes
+                </button>
+              </p>
+            )
+          )}
         </div>
 
         {/* Submit Row */}
@@ -295,25 +410,24 @@ export function EvaluationDeck({
           <div className="text-xs text-slate-400">
             {willChangePosition ? (
               <span className="text-amber-200">
-                This will record a position change while preserving your earlier
+                Records a position change while preserving your earlier
                 evaluation.
               </span>
             ) : isRevising ? (
               <span>
-                Submitting appends a new timestamped record without erasing
-                history.
+                Appends a new timestamped record without erasing history.
               </span>
             ) : (
-              <span>Stored locally in your personal observatory.</span>
+              <span>Stored locally with device timestamp.</span>
             )}
           </div>
 
           <button
             type="submit"
-            disabled={!selectedClassification}
+            disabled={!selectedClassification || rationaleCheck.exceedsLimit}
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all",
-              selectedClassification
+              selectedClassification && !rationaleCheck.exceedsLimit
                 ? "bg-[#e5b567] text-slate-950 shadow-[0_0_24px_-6px_rgba(229,181,103,0.65)] hover:bg-[#eec57d]"
                 : "cursor-not-allowed bg-slate-800 text-slate-500"
             )}
@@ -334,7 +448,7 @@ export function EvaluationDeck({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-100">
             <span>
               Evaluation preserved for <strong>{version.label}</strong>. Could a
-              missing third concept transform this encounter?
+              missing concept transform this encounter?
             </span>
             <button
               type="button"
@@ -379,8 +493,14 @@ export function EvaluationDeck({
                       >
                         {meta.label}
                       </span>
+                      {ev.isExplicitPioneerProposal && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-300/12 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          Local pioneer
+                        </span>
+                      )}
                       {ev.isPositionChange && prevMeta && (
-                        <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                        <span className="rounded-full border border-sky-400/35 bg-sky-400/12 px-2 py-0.5 text-[10px] font-medium text-sky-200">
                           Revised from {prevMeta.shortLabel}
                         </span>
                       )}

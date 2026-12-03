@@ -110,7 +110,83 @@
   backdrop-filter: blur(12px);
 }
 
-/* Restrained orbital animations */
+/* ============================================================================
+ * Milestone 0.1 ("The Dance"): Slow, organic orbital motion
+ * Expresses contemplation and shifting proximity without ever rotating text or
+ * implying an empirical connection score.
+ * ========================================================================== */
+
+@keyframes dance-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  25% {
+    transform: translate3d(14px, -11px, 0) scale(1.015);
+  }
+  50% {
+    transform: translate3d(6px, 9px, 0) scale(0.99);
+  }
+  75% {
+    transform: translate3d(-12px, 5px, 0) scale(1.01);
+  }
+}
+
+@keyframes dance-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  25% {
+    transform: translate3d(-14px, 10px, 0) scale(1.015);
+  }
+  50% {
+    transform: translate3d(-6px, -10px, 0) scale(0.99);
+  }
+  75% {
+    transform: translate3d(12px, -4px, 0) scale(1.01);
+  }
+}
+
+@keyframes dance-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(10px, 10px, 0) scale(1.012);
+  }
+  66% {
+    transform: translate3d(-11px, 6px, 0) scale(0.992);
+  }
+}
+
+@keyframes dance-membrane-morph {
+  0%,
+  100% {
+    border-radius: 52% 48% 50% 50% / 48% 52% 48% 52%;
+  }
+  33% {
+    border-radius: 47% 53% 52% 48% / 53% 47% 51% 49%;
+  }
+  66% {
+    border-radius: 53% 47% 47% 53% / 49% 51% 47% 53%;
+  }
+}
+
+@keyframes dance-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(1.04);
+  }
+}
+
+/* Legacy gentle bob preserved for compact/demo stage */
 @keyframes orbit-drift-slow {
   0%,
   100% {
@@ -140,6 +216,26 @@
   }
 }
 
+.animate-dance-a {
+  animation: dance-drift-a 26s ease-in-out infinite;
+}
+
+.animate-dance-b {
+  animation: dance-drift-b 29s ease-in-out infinite;
+}
+
+.animate-dance-c {
+  animation: dance-drift-c 33s ease-in-out infinite;
+}
+
+.animate-dance-membrane {
+  animation: dance-membrane-morph 20s ease-in-out infinite;
+}
+
+.animate-dance-halo {
+  animation: dance-halo-breathe 14s ease-in-out infinite;
+}
+
 .animate-orbit-drift {
   animation: orbit-drift-slow 7.5s ease-in-out infinite;
 }
@@ -163,6 +259,11 @@
   html {
     scroll-behavior: auto;
   }
+  .animate-dance-a,
+  .animate-dance-b,
+  .animate-dance-c,
+  .animate-dance-membrane,
+  .animate-dance-halo,
   .animate-orbit-drift,
   .animate-orbit-ring,
   .animate-orbit-ring-reverse,
@@ -178,6 +279,11 @@ html.reduced-motion {
   scroll-behavior: auto;
 }
 
+.reduced-motion .animate-dance-a,
+.reduced-motion .animate-dance-b,
+.reduced-motion .animate-dance-c,
+.reduced-motion .animate-dance-membrane,
+.reduced-motion .animate-dance-halo,
 .reduced-motion .animate-orbit-drift,
 .reduced-motion .animate-orbit-ring,
 .reduced-motion .animate-orbit-ring-reverse,

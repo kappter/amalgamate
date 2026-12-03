@@ -35,7 +35,7 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
     {
       label: "Distinct Amalgamations Evaluated",
       value: metrics.distinctAmalgamationsEvaluated,
-      detail: `${metrics.distinctConfigurationsEvaluated} distinct ${metrics.distinctConfigurationsEvaluated === 1 ? "configuration" : "configurations"} across branches`,
+      detail: `${metrics.distinctConfigurationsEvaluated} unique canonical ${metrics.distinctConfigurationsEvaluated === 1 ? "configuration" : "configurations"} (${metrics.distinctVersionsEvaluated} evaluated ${metrics.distinctVersionsEvaluated === 1 ? "version" : "versions"})`,
       icon: Layers,
       accent: "#38bdf8",
     },
@@ -43,7 +43,7 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
       label: "Pioneer Proposals (Local)",
       value: metrics.pioneerProposalsLocal,
       detail:
-        "First recorded potentially novel connections in your local universe",
+        `Explicit first-recorded novel proposals in your local universe · ${metrics.conceptionNotesCount} conception ${metrics.conceptionNotesCount === 1 ? "note" : "notes"}`,
       icon: Sparkles,
       accent: "#fbbf24",
     },

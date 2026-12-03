@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Columns2,
   Compass,
-  Plus,
-  Sailboat,
+  Maximize2,
   Shuffle,
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AccretionModal } from "@/components/AccretionModal";
+import { ActivityStrip } from "@/components/ActivityStrip";
 import { ConceptBankView } from "@/components/ConceptBankView";
 import { ConceptInspector } from "@/components/ConceptInspector";
+import { ConceptionNotesPanel } from "@/components/ConceptionNotesPanel";
 import { EvaluationDeck } from "@/components/EvaluationDeck";
 import { HistoryView } from "@/components/HistoryView";
 import { KeyboardShortcutsModal } from "@/components/KeyboardShortcutsModal";
@@ -21,13 +23,34 @@ import {
 } from "@/components/ObservatoryHeader";
 import { OrbitalStage } from "@/components/OrbitalStage";
 import { PassportView } from "@/components/PassportView";
+import { PeripheralDrawer } from "@/components/PeripheralDrawer";
 import { SailboatDemoView } from "@/components/SailboatDemoView";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
 import {
   getDisciplineMeta,
   SEED_DISCIPLINES,
 } from "@/modules/concept-banks";
+import {
+  classifyHorizontalSwipe,
+  reduceDrawerState,
+} from "@/modules/dance/drawers";
 import type { DisciplineId } from "@/modules/types";
+import { cn } from "@/lib/utils";
+
+type EncounterLayoutMode = "dance" | "split";
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  ) {
+    return true;
+  }
+  return Boolean(target.closest("[data-no-swipe='true']"));
+}
 
 export default function Home() {
   const {
@@ -37,12 +60,15 @@ export default function Home() {
     activeVersion,
     activeAmalgamationVersions,
     activeVersionEvaluations,
+    activeVersionConceptionNotes,
     activeLatestEvaluation,
+    activeActivitySummary,
     metrics,
     storageWarning,
     startRandomEncounter,
     startFocusEncounter,
     inspectConcept,
+    recordConceptionNote,
     submitEvaluation,
     accreteExistingConcept,
     accreteCustomConcept,
@@ -50,6 +76,9 @@ export default function Home() {
   } = useAmalgamator();
 
   const [activeTab, setActiveTab] = useState<ObservatoryTab>("encounter");
+  const [layoutMode, setLayoutMode] = useState<EncounterLayoutMode>("dance");
+  const [openDrawer, dispatchDrawer] = useReducer(reduceDrawerState, "none");
+
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(
     null
   );
@@ -57,29 +86,55 @@ export default function Home() {
     SEED_DISCIPLINES[0]?.id ?? "physics-astronomy"
   );
   const [preferCrossDisciplinary, setPreferCrossDisciplinary] = useState(true);
+  const [conceptionNoteDraft, setConceptionNoteDraft] = useState("");
   const [accretionOpen, setAccretionOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-  // Keep selected concept aligned when activeVersion changes
+  // Touch/swipe tracking for peripheral drawers (D04)
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    inControl: boolean;
+  } | null>(null);
+
+  // Keep selected concept aligned when activeVersion changes; clear note draft only per version
   useEffect(() => {
     if (!activeVersion) return;
     const ids = activeVersion.constituents.map((c) => c.conceptId);
     if (!selectedConceptId || !ids.includes(selectedConceptId)) {
-      // Focus the newly added concept on a branch, or the first concept on v1
       const target = activeVersion.addedConceptId ?? ids[0] ?? null;
       setSelectedConceptId(target);
     }
   }, [activeVersion, selectedConceptId]);
 
-  const handleSelectConcept = (conceptId: string) => {
+  useEffect(() => {
+    setConceptionNoteDraft("");
+  }, [activeVersion?.id]);
+
+  // Dismiss peripheral drawers automatically when leaving the Encounter view
+  useEffect(() => {
+    if (activeTab !== "encounter" && openDrawer !== "none") {
+      dispatchDrawer({ type: "close" });
+    }
+  }, [activeTab, openDrawer]);
+
+  const handleSelectConcept = (
+    conceptId: string,
+    openInvestigationIfDance = false
+  ) => {
     setSelectedConceptId(conceptId);
     inspectConcept(conceptId);
+    if (openInvestigationIfDance && layoutMode === "dance") {
+      dispatchDrawer({ type: "open_left" });
+    }
   };
 
   const handleNewRandom = () => {
     const version = startRandomEncounter();
     setSelectedConceptId(version.constituents[0]?.conceptId ?? null);
     setActiveTab("encounter");
+    dispatchDrawer({ type: "close" });
     toast.success("New random encounter initiated.");
   };
 
@@ -89,6 +144,7 @@ export default function Home() {
     const version = startFocusEncounter(chosen, preferCrossDisciplinary);
     setSelectedConceptId(version.constituents[0]?.conceptId ?? null);
     setActiveTab("encounter");
+    dispatchDrawer({ type: "close" });
     toast.success(
       `Focus encounter anchored in ${getDisciplineMeta(chosen).label}.`
     );
@@ -97,14 +153,58 @@ export default function Home() {
   const handleRevisit = (amalgamationId: string, versionId?: string) => {
     selectEncounter(amalgamationId, versionId);
     setActiveTab("encounter");
+    dispatchDrawer({ type: "close" });
   };
 
-  // Keyboard shortcuts (paused while typing inside form fields or while dialogs are open)
+  // Horizontal touch swipe handler for peripheral drawers (vertical-scroll safe)
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (layoutMode !== "dance" || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      inControl: isInteractiveTarget(e.target),
+    };
+  };
+
+  const handleStageTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (layoutMode !== "dance" || !touchStartRef.current) return;
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+
+    const direction = classifyHorizontalSwipe({
+      startX: start.x,
+      startY: start.y,
+      endX: touch.clientX,
+      endY: touch.clientY,
+      elapsedMs: Date.now() - start.time,
+      viewportWidth: typeof window !== "undefined" ? window.innerWidth : 1024,
+      startedInInteractiveControl: start.inControl,
+    });
+
+    if (direction === "right") {
+      dispatchDrawer({ type: "swipe_right" });
+    } else if (direction === "left") {
+      dispatchDrawer({ type: "swipe_left" });
+    }
+  };
+
+  // Keyboard navigation & drawer shortcuts (paused inside inputs or open modals)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (accretionOpen || shortcutsOpen) {
         return;
       }
+
+      if (e.key === "Escape" && openDrawer !== "none") {
+        e.preventDefault();
+        dispatchDrawer({ type: "close" });
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -126,6 +226,24 @@ export default function Home() {
       } else if ((e.key === "i" || e.key === "I") && activeTab === "encounter") {
         e.preventDefault();
         setAccretionOpen(true);
+      } else if ((e.key === "l" || e.key === "L") && activeTab === "encounter") {
+        e.preventDefault();
+        setLayoutMode((prev) => (prev === "dance" ? "split" : "dance"));
+        dispatchDrawer({ type: "close" });
+      } else if (
+        activeTab === "encounter" &&
+        layoutMode === "dance" &&
+        (e.key === "[" || e.key === "ArrowLeft")
+      ) {
+        e.preventDefault();
+        dispatchDrawer({ type: "toggle_left" });
+      } else if (
+        activeTab === "encounter" &&
+        layoutMode === "dance" &&
+        (e.key === "]" || e.key === "ArrowRight")
+      ) {
+        e.preventDefault();
+        dispatchDrawer({ type: "toggle_right" });
       } else if (e.key === "1") {
         setActiveTab("encounter");
       } else if (e.key === "2") {
@@ -160,6 +278,8 @@ export default function Home() {
     ? getDisciplineMeta(activeAmalgamation.focusDiscipline)
     : undefined;
 
+  const isDanceMode = layoutMode === "dance";
+
   return (
     <div className="flex min-h-screen flex-col">
       {/* Skip-to-content accessibility link */}
@@ -180,12 +300,15 @@ export default function Home() {
 
       <main
         id="observatory-main"
-        className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6"
+        className={cn(
+          "mx-auto w-full flex-1 px-4 py-4 sm:px-6 sm:py-5",
+          isDanceMode && activeTab === "encounter" ? "max-w-6xl" : "max-w-7xl"
+        )}
       >
         {storageWarning && (
           <div
             role="alert"
-            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/12 px-4 py-3 text-xs text-amber-100"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/12 px-4 py-3 text-xs text-amber-100"
           >
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
@@ -202,95 +325,131 @@ export default function Home() {
         )}
 
         {activeTab === "encounter" && activeAmalgamation && activeVersion && (
-          <div className="space-y-6">
-            {/* Encounter Mode Command Bar */}
+          <div
+            className="space-y-4"
+            onTouchStart={handleStageTouchStart}
+            onTouchEnd={handleStageTouchEnd}
+          >
+            {/* Rapid Mode Switching & Layout Bar (D01, D09, D10) */}
             <section
               aria-label="Encounter mode controls"
-              className="celestial-panel rounded-2xl p-4 sm:px-5 sm:py-4"
+              className="celestial-panel rounded-2xl px-3.5 py-2.5 sm:px-4"
             >
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                {/* Random Mode Action */}
-                <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                {/* Left: Primary Random encounter trigger */}
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleNewRandom}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#e5b567] px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_-6px_rgba(229,181,103,0.65)] transition-colors hover:bg-[#eec57d]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b567] px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-[0_0_24px_-6px_rgba(229,181,103,0.65)] transition-colors hover:bg-[#eec57d] sm:text-sm"
                   >
-                    <Shuffle className="h-4 w-4" />
-                    <span>New Random Encounter</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setAccretionOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/40 bg-violet-500/14 px-3.5 py-2.5 text-sm font-medium text-violet-100 transition-colors hover:border-violet-300/65 hover:bg-violet-500/24"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Introduce a Concept</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("demo")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-400/20 bg-slate-900/75 px-3 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:border-amber-300/40 hover:text-amber-200"
-                  >
-                    <Sailboat className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Sailboat Demo</span>
+                    <Shuffle className="h-3.5 w-3.5" />
+                    <span>Random</span>
                   </button>
                 </div>
 
-                {/* Focus Mode Anchor Selector */}
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-400/16 bg-slate-950/60 p-2">
-                  <div className="flex items-center gap-1.5 pl-1 text-xs font-medium text-sky-200">
-                    <Compass className="h-3.5 w-3.5 text-sky-300" />
-                    <span>Focus Mode</span>
-                  </div>
-                  <select
-                    value={focusDiscipline}
-                    onChange={(e) =>
-                      setFocusDiscipline(e.target.value as DisciplineId)
-                    }
-                    aria-label="Select discipline for Focus Mode"
-                    className="rounded-lg border border-slate-400/20 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400/60 focus:outline-none"
-                  >
-                    {SEED_DISCIPLINES.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
-                  <label className="flex cursor-pointer items-center gap-1.5 px-1 text-[11px] text-slate-400">
-                    <input
-                      type="checkbox"
-                      checked={preferCrossDisciplinary}
+                {/* Right: Rapid Focus Mode + Contemplation/Split Layout Selector */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-400/16 bg-slate-950/60 px-2 py-1.5">
+                    <div className="flex items-center gap-1 pl-0.5 text-xs font-medium text-sky-200">
+                      <Compass className="h-3.5 w-3.5 text-sky-300" />
+                      <span className="hidden sm:inline">Focus</span>
+                    </div>
+                    <select
+                      value={focusDiscipline}
                       onChange={(e) =>
-                        setPreferCrossDisciplinary(e.target.checked)
+                        setFocusDiscipline(e.target.value as DisciplineId)
                       }
-                      className="h-3.5 w-3.5 accent-sky-400"
-                    />
-                    <span>Cross-discipline pair</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => handleNewFocus()}
-                    className="rounded-lg border border-sky-400/40 bg-sky-400/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-400/25"
+                      aria-label="Select discipline for Focus Mode"
+                      className="max-w-[165px] rounded-lg border border-slate-400/20 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400/60 focus:outline-none"
+                    >
+                      {SEED_DISCIPLINES.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                    <label
+                      className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-slate-400"
+                      title="Pair anchored discipline concept with a concept from another discipline"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={preferCrossDisciplinary}
+                        onChange={(e) =>
+                          setPreferCrossDisciplinary(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 accent-sky-400"
+                      />
+                      <span className="hidden xl:inline">Cross-discipline</span>
+                      <span className="xl:hidden">Cross</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleNewFocus()}
+                      className="rounded-lg border border-sky-400/40 bg-sky-400/15 px-2.5 py-1 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-400/25"
+                    >
+                      Go
+                    </button>
+                  </div>
+
+                  {/* Selectable Layout Toggle: The Dance (Immersive) vs Classic Split View */}
+                  <div
+                    role="group"
+                    aria-label="Workspace layout mode"
+                    className="inline-flex rounded-xl border border-slate-400/20 bg-slate-950/75 p-0.5"
                   >
-                    Launch Focus
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutMode("dance");
+                        dispatchDrawer({ type: "close" });
+                      }}
+                      aria-pressed={isDanceMode}
+                      title="Immersive contemplation mode — concepts center stage, tools in peripheral drawers (L)"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                        isDanceMode
+                          ? "bg-amber-300/15 text-amber-100"
+                          : "text-slate-400 hover:text-slate-200"
+                      )}
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>The Dance</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutMode("split");
+                        dispatchDrawer({ type: "close" });
+                      }}
+                      aria-pressed={!isDanceMode}
+                      title="Classic split workspace — keep panels visible beside the stage (L)"
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                        !isDanceMode
+                          ? "bg-amber-300/15 text-amber-100"
+                          : "text-slate-400 hover:text-slate-200"
+                      )}
+                    >
+                      <Columns2 className="h-3 w-3" />
+                      <span>Split</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
 
-            {/* Primary Asymmetric Observatory Workspace */}
-            <div className="grid gap-6 lg:grid-cols-12">
-              {/* Left 7 Columns: Orbital Stage + Independent Evaluation */}
-              <div className="space-y-6 lg:col-span-7">
+            {/* LAYOUT A: Immersive Contemplation Mode ("The Dance") — D01-D09 */}
+            {isDanceMode ? (
+              <div className="relative">
                 <OrbitalStage
+                  immersive
                   constituents={activeVersion.constituents}
                   catalog={catalog}
                   selectedConceptId={selectedConceptId}
                   investigatedIds={state.investigatedConceptIds}
-                  onSelectConcept={handleSelectConcept}
+                  onSelectConcept={(id) => handleSelectConcept(id, true)}
                   onOpenAccretion={() => setAccretionOpen(true)}
                   versionLabel={activeVersion.label}
                   modeLabel={
@@ -301,66 +460,222 @@ export default function Home() {
                   focusDisciplineLabel={focusMeta?.shortLabel}
                   accretionReason={activeVersion.accretionReason}
                   addedConceptId={activeVersion.addedConceptId}
-                />
-
-                <EvaluationDeck
-                  version={activeVersion}
-                  evaluations={activeVersionEvaluations}
-                  latestEvaluation={activeLatestEvaluation}
-                  uninspectedCount={uninspectedCount}
-                  onSubmitEvaluation={(input) => {
-                    const created = submitEvaluation(input);
-                    if (created) {
-                      toast.success(
-                        created.isPositionChange
-                          ? `Position change recorded on ${activeVersion.label}.`
-                          : `Evaluation preserved for ${activeVersion.label}.`
-                      );
-                    }
-                  }}
-                  onOpenAccretion={() => setAccretionOpen(true)}
-                />
-              </div>
-
-              {/* Right 5 Columns: Concept Investigation + Lineage Tree */}
-              <div className="space-y-6 lg:col-span-5">
-                <ConceptInspector
-                  constituents={activeVersion.constituents}
-                  catalog={catalog}
-                  selectedConceptId={selectedConceptId}
-                  investigatedIds={state.investigatedConceptIds}
-                  onSelectConcept={handleSelectConcept}
-                />
-
-                <LineageNavigator
-                  versions={activeAmalgamationVersions}
-                  activeVersionId={activeVersion.id}
-                  evaluations={state.evaluations}
-                  catalog={catalog}
-                  onSelectVersion={(versionId) =>
-                    selectEncounter(activeAmalgamation.id, versionId)
+                  activityStrip={
+                    activeActivitySummary ? (
+                      <ActivityStrip
+                        summary={activeActivitySummary}
+                        onOpenInvestigation={() =>
+                          dispatchDrawer({ type: "open_left" })
+                        }
+                        onOpenEvaluation={() =>
+                          dispatchDrawer({ type: "open_right" })
+                        }
+                      />
+                    ) : undefined
                   }
-                  onOpenAccretion={() => setAccretionOpen(true)}
                 />
 
-                {/* Quiet Philosophical Anchor */}
-                <aside className="rounded-2xl border border-slate-400/12 bg-slate-950/50 p-4 text-xs leading-relaxed text-slate-400">
-                  <div className="flex items-center gap-1.5 font-semibold text-slate-300">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Milestone 0: The First Encounter</span>
-                  </div>
-                  <p className="mt-1.5 italic text-slate-300">
-                    &ldquo;Can we teach the conditions of discovery without
-                    prescribing what must be discovered?&rdquo;
-                  </p>
-                  <p className="mt-1.5 text-slate-400">
-                    Everything in this prototype stays local in your browser.
-                    Community voting, badges, and crystallization review belong
-                    to subsequent milestones.
-                  </p>
-                </aside>
+                {/* Left Peripheral Drawer: Investigation, Moment of Conception & Lineage */}
+                <PeripheralDrawer
+                  side="left"
+                  open={openDrawer === "left"}
+                  title="Investigation & Lineage"
+                  subtitle="Definitions, timestamped conception notes, and version history"
+                  handleLabel="Investigate"
+                  handleBadge={
+                    uninspectedCount > 0
+                      ? `${uninspectedCount}`
+                      : activeVersionConceptionNotes.length > 0
+                        ? `${activeVersionConceptionNotes.length}`
+                        : null
+                  }
+                  shortcutHint="[ or ←"
+                  onToggle={() => dispatchDrawer({ type: "toggle_left" })}
+                  onClose={() => dispatchDrawer({ type: "close" })}
+                >
+                  <ConceptInspector
+                    constituents={activeVersion.constituents}
+                    catalog={catalog}
+                    selectedConceptId={selectedConceptId}
+                    investigatedIds={state.investigatedConceptIds}
+                    onSelectConcept={(id) => handleSelectConcept(id, false)}
+                  />
+
+                  <ConceptionNotesPanel
+                    version={activeVersion}
+                    notes={activeVersionConceptionNotes}
+                    draft={conceptionNoteDraft}
+                    onDraftChange={setConceptionNoteDraft}
+                    onSaveNote={(content) => {
+                      const saved = recordConceptionNote(content);
+                      if (saved) {
+                        toast.success(
+                          saved.isInitialObservation
+                            ? `Initial conception note timestamped for ${activeVersion.label}.`
+                            : `Follow-up note appended to ${activeVersion.label}.`
+                        );
+                      }
+                    }}
+                  />
+
+                  <LineageNavigator
+                    versions={activeAmalgamationVersions}
+                    activeVersionId={activeVersion.id}
+                    evaluations={state.evaluations}
+                    catalog={catalog}
+                    onSelectVersion={(versionId) =>
+                      selectEncounter(activeAmalgamation.id, versionId)
+                    }
+                    onOpenAccretion={() => {
+                      dispatchDrawer({ type: "close" });
+                      setAccretionOpen(true);
+                    }}
+                  />
+                </PeripheralDrawer>
+
+                {/* Right Peripheral Drawer: Independent Evaluation ("The Buzz") & Contributions */}
+                <PeripheralDrawer
+                  side="right"
+                  open={openDrawer === "right"}
+                  title="Evaluation & Contributions"
+                  subtitle="Independent judgment, concise justification, and accretion"
+                  handleLabel="Evaluate"
+                  handleBadge={
+                    activeVersionEvaluations.length > 0
+                      ? activeVersionEvaluations.length
+                      : null
+                  }
+                  shortcutHint="] or →"
+                  onToggle={() => dispatchDrawer({ type: "toggle_right" })}
+                  onClose={() => dispatchDrawer({ type: "close" })}
+                >
+                  <EvaluationDeck
+                    version={activeVersion}
+                    evaluations={activeVersionEvaluations}
+                    latestEvaluation={activeLatestEvaluation}
+                    activitySummary={activeActivitySummary}
+                    uninspectedCount={uninspectedCount}
+                    onSubmitEvaluation={(input) => {
+                      const created = submitEvaluation(input);
+                      if (created) {
+                        toast.success(
+                          created.isExplicitPioneerProposal
+                            ? `Local pioneer proposal recorded for ${activeVersion.label}.`
+                            : created.isPositionChange
+                              ? `Position change recorded on ${activeVersion.label}.`
+                              : `Evaluation preserved for ${activeVersion.label}.`
+                        );
+                      }
+                    }}
+                    onOpenAccretion={() => {
+                      dispatchDrawer({ type: "close" });
+                      setAccretionOpen(true);
+                    }}
+                    onOpenConceptionNotes={() =>
+                      dispatchDrawer({ type: "open_left" })
+                    }
+                  />
+                </PeripheralDrawer>
               </div>
-            </div>
+            ) : (
+              /* LAYOUT B: Classic Split Workspace (Preserved Milestone 0 Option) */
+              <div className="grid gap-6 lg:grid-cols-12">
+                <div className="space-y-6 lg:col-span-7">
+                  <OrbitalStage
+                    constituents={activeVersion.constituents}
+                    catalog={catalog}
+                    selectedConceptId={selectedConceptId}
+                    investigatedIds={state.investigatedConceptIds}
+                    onSelectConcept={(id) => handleSelectConcept(id, false)}
+                    onOpenAccretion={() => setAccretionOpen(true)}
+                    versionLabel={activeVersion.label}
+                    modeLabel={
+                      activeAmalgamation.mode === "focus"
+                        ? "Focus Mode"
+                        : "Random Mode"
+                    }
+                    focusDisciplineLabel={focusMeta?.shortLabel}
+                    accretionReason={activeVersion.accretionReason}
+                    addedConceptId={activeVersion.addedConceptId}
+                    activityStrip={
+                      activeActivitySummary ? (
+                        <ActivityStrip summary={activeActivitySummary} />
+                      ) : undefined
+                    }
+                  />
+
+                  <EvaluationDeck
+                    version={activeVersion}
+                    evaluations={activeVersionEvaluations}
+                    latestEvaluation={activeLatestEvaluation}
+                    activitySummary={activeActivitySummary}
+                    uninspectedCount={uninspectedCount}
+                    onSubmitEvaluation={(input) => {
+                      const created = submitEvaluation(input);
+                      if (created) {
+                        toast.success(
+                          created.isExplicitPioneerProposal
+                            ? `Local pioneer proposal recorded for ${activeVersion.label}.`
+                            : created.isPositionChange
+                              ? `Position change recorded on ${activeVersion.label}.`
+                              : `Evaluation preserved for ${activeVersion.label}.`
+                        );
+                      }
+                    }}
+                    onOpenAccretion={() => setAccretionOpen(true)}
+                  />
+                </div>
+
+                <div className="space-y-6 lg:col-span-5">
+                  <ConceptInspector
+                    constituents={activeVersion.constituents}
+                    catalog={catalog}
+                    selectedConceptId={selectedConceptId}
+                    investigatedIds={state.investigatedConceptIds}
+                    onSelectConcept={(id) => handleSelectConcept(id, false)}
+                  />
+
+                  <ConceptionNotesPanel
+                    version={activeVersion}
+                    notes={activeVersionConceptionNotes}
+                    draft={conceptionNoteDraft}
+                    onDraftChange={setConceptionNoteDraft}
+                    onSaveNote={(content) => {
+                      const saved = recordConceptionNote(content);
+                      if (saved) {
+                        toast.success(
+                          saved.isInitialObservation
+                            ? `Initial conception note timestamped for ${activeVersion.label}.`
+                            : `Follow-up note appended to ${activeVersion.label}.`
+                        );
+                      }
+                    }}
+                  />
+
+                  <LineageNavigator
+                    versions={activeAmalgamationVersions}
+                    activeVersionId={activeVersion.id}
+                    evaluations={state.evaluations}
+                    catalog={catalog}
+                    onSelectVersion={(versionId) =>
+                      selectEncounter(activeAmalgamation.id, versionId)
+                    }
+                    onOpenAccretion={() => setAccretionOpen(true)}
+                  />
+
+                  <aside className="rounded-2xl border border-slate-400/12 bg-slate-950/50 p-4 text-xs leading-relaxed text-slate-400">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-300">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Milestone 0.1: The Dance</span>
+                    </div>
+                    <p className="mt-1.5 italic text-slate-300">
+                      &ldquo;The technology should recede when the human being is
+                      thinking. The concepts should dance.&rdquo;
+                    </p>
+                  </aside>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -383,19 +698,19 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="mt-10 border-t border-slate-400/12 bg-slate-950/60 py-5 text-center text-xs text-slate-500">
+      <footer className="mt-8 border-t border-slate-400/12 bg-slate-950/60 py-4 text-center text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6">
           <p className="font-display text-sm text-slate-300">
             Embrace the random. Investigate the relationship. Preserve the
             journey.
           </p>
           <p className="font-mono-meta text-[11px] text-slate-500">
-            Amalgamator M0 · Local Browser Universe · 100 Seed Concepts
+            Amalgamator M0.1 · The Dance · Local Browser Universe
           </p>
         </div>
       </footer>
 
-      {/* Accretion Modal */}
+      {/* Accretion Modal (D09) */}
       {activeVersion && (
         <AccretionModal
           open={accretionOpen}

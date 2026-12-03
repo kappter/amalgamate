@@ -99,11 +99,11 @@ export function ObservatoryHeader({
                 Amalgamator
               </span>
               <span className="font-mono-meta rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wider text-amber-200 uppercase">
-                M0
+                M0.1
               </span>
             </div>
             <p className="hidden text-[11px] text-slate-400 sm:block">
-              Conditions of Discovery · Personal Observatory
+              The Dance · Personal Observatory
             </p>
           </div>
         </button>
@@ -178,7 +178,7 @@ export function ObservatoryHeader({
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             )}
             <span className="hidden sm:inline">
-              {reducedMotion ? "Motion: Reduced" : "Motion: Calm"}
+              {reducedMotion ? "Motion: Static" : "Motion: Dance"}
             </span>
           </button>
 

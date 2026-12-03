@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Orbit,
   Plus,
+  Tag,
 } from "lucide-react";
 import {
   DIFFICULTY_LABELS,
@@ -28,6 +29,10 @@ interface OrbitalStageProps {
   accretionReason?: string;
   addedConceptId?: string;
   readOnlyDemo?: boolean;
+  /** Enables spacious Milestone 0.1 ("The Dance") contemplation presentation */
+  immersive?: boolean;
+  /** Optional compact Activity Strip rendered along the bottom of the stage (D05) */
+  activityStrip?: React.ReactNode;
 }
 
 interface PositionedBody {
@@ -40,43 +45,45 @@ interface PositionedBody {
 }
 
 /**
- * Computes calm, collision-free orbital coordinates for k >= 2 conceptual bodies.
+ * Computes calm, non-overlapping orbital coordinates for k >= 2 conceptual bodies.
+ * Scales smoothly from 2 orbs up to 6+ constituents while keeping room for organic drift.
  */
 function computeBodyPositions(
-  items: Array<{ constituent: Constituent; concept: Concept; isAdded: boolean }>
+  items: Array<{ constituent: Constituent; concept: Concept; isAdded: boolean }>,
+  immersive: boolean
 ): PositionedBody[] {
   const count = items.length;
   if (count === 0) return [];
 
   if (count === 2) {
     return [
-      { ...items[0], xPct: 28, yPct: 50 },
-      { ...items[1], xPct: 72, yPct: 50 },
+      { ...items[0], xPct: immersive ? 31 : 28, yPct: 50 },
+      { ...items[1], xPct: immersive ? 69 : 72, yPct: 50 },
     ];
   }
 
   if (count === 3) {
     return [
-      { ...items[0], xPct: 26, yPct: 59 },
-      { ...items[1], xPct: 74, yPct: 59 },
+      { ...items[0], xPct: 26, yPct: 62 },
+      { ...items[1], xPct: 74, yPct: 62 },
       { ...items[2], xPct: 50, yPct: 25 },
     ];
   }
 
   if (count === 4) {
     return [
-      { ...items[0], xPct: 26, yPct: 32 },
-      { ...items[1], xPct: 74, yPct: 32 },
-      { ...items[2], xPct: 74, yPct: 70 },
-      { ...items[3], xPct: 26, yPct: 70 },
+      { ...items[0], xPct: 26, yPct: 30 },
+      { ...items[1], xPct: 74, yPct: 30 },
+      { ...items[2], xPct: 74, yPct: 71 },
+      { ...items[3], xPct: 26, yPct: 71 },
     ];
   }
 
   // 5+ bodies arranged evenly along an elliptical celestial ring
   return items.map((item, index) => {
     const angle = -Math.PI / 2 + (index / count) * Math.PI * 2;
-    const rx = 31;
-    const ry = 29;
+    const rx = count >= 6 ? 35 : 32;
+    const ry = count >= 6 ? 33 : 30;
     return {
       ...item,
       xPct: 50 + Math.cos(angle) * rx,
@@ -103,6 +110,12 @@ const STARFIELD = [
   { x: 29, y: 11, r: 0.8, o: 0.35 },
 ];
 
+const DANCE_CLASSES = [
+  "animate-dance-a",
+  "animate-dance-b",
+  "animate-dance-c",
+] as const;
+
 export function OrbitalStage({
   constituents,
   catalog,
@@ -116,8 +129,12 @@ export function OrbitalStage({
   accretionReason,
   addedConceptId,
   readOnlyDemo = false,
+  immersive = false,
+  activityStrip,
 }: OrbitalStageProps) {
   const [viewMode, setViewMode] = useState<"orbital" | "structured">("orbital");
+  const [showDisciplineLabels, setShowDisciplineLabels] = useState(true);
+
   const investigatedSet = useMemo(
     () => new Set(investigatedIds),
     [investigatedIds]
@@ -137,12 +154,16 @@ export function OrbitalStage({
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-    return computeBodyPositions(resolved);
-  }, [constituents, catalog, addedConceptId]);
+    return computeBodyPositions(resolved, immersive);
+  }, [constituents, catalog, addedConceptId, immersive]);
 
-  // Build pairwise gravitational resonance arcs between bodies
+  // Subtle ambient proximity curves — express contemplation, never empirical score
   const connectionPairs = useMemo(() => {
-    const pairs: Array<{ a: PositionedBody; b: PositionedBody; involvesAdded: boolean }> = [];
+    const pairs: Array<{
+      a: PositionedBody;
+      b: PositionedBody;
+      involvesAdded: boolean;
+    }> = [];
     for (let i = 0; i < bodies.length; i++) {
       for (let j = i + 1; j < bodies.length; j++) {
         pairs.push({
@@ -159,13 +180,18 @@ export function OrbitalStage({
     (b) => !investigatedSet.has(b.concept.id)
   ).length;
 
+  const isCrowded = bodies.length >= 4;
+
   return (
     <section
       aria-label="Conceptual Encounter Stage"
-      className="celestial-panel relative overflow-hidden rounded-2xl"
+      className={cn(
+        "celestial-panel relative flex flex-col overflow-hidden rounded-2xl",
+        immersive && "border-slate-400/18"
+      )}
     >
-      {/* Stage Top Telemetry Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/12 px-4 py-3 sm:px-5">
+      {/* Stage Top Telemetry Bar — whisper-quiet in immersive Dance mode */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-400/12 px-4 py-2.5 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono-meta rounded-md border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-xs font-medium text-amber-200">
             {versionLabel}
@@ -175,13 +201,35 @@ export function OrbitalStage({
             {focusDisciplineLabel ? ` · ${focusDisciplineLabel}` : ""}
           </span>
           <span className="font-mono-meta text-xs text-slate-400">
-            {bodies.length} {bodies.length === 1 ? "body" : "bodies"} in
-            proximity
+            {bodies.length} {bodies.length === 1 ? "concept" : "concepts"}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Accessible Orbital vs Structured Text View Toggle */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Optional Discipline Labels Toggle (docs/THE_DANCE.md) */}
+          <button
+            type="button"
+            onClick={() => setShowDisciplineLabels((prev) => !prev)}
+            aria-pressed={showDisciplineLabels}
+            title={
+              showDisciplineLabels
+                ? "Hide discipline labels on the canvas for pure concept contemplation"
+                : "Show discipline labels on the canvas"
+            }
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+              showDisciplineLabels
+                ? "border-slate-400/20 bg-slate-900/75 text-slate-300 hover:text-slate-100"
+                : "border-amber-300/35 bg-amber-300/10 text-amber-200"
+            )}
+          >
+            <Tag className="h-3 w-3" />
+            <span className="hidden sm:inline">
+              {showDisciplineLabels ? "Labels: On" : "Labels: Pure"}
+            </span>
+          </button>
+
+          {/* Accessible Orbital vs Stacked/Text Cards Toggle */}
           <div
             role="group"
             aria-label="Encounter presentation mode"
@@ -213,7 +261,7 @@ export function OrbitalStage({
               )}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Text Cards</span>
+              <span>Stacked</span>
             </button>
           </div>
 
@@ -221,10 +269,10 @@ export function OrbitalStage({
             <button
               type="button"
               onClick={onOpenAccretion}
-              className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-100 transition-colors hover:border-violet-300/65 hover:bg-violet-500/25"
+              className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 transition-colors hover:border-violet-300/65 hover:bg-violet-500/25"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Introduce a concept</span>
+              <span>Introduce concept</span>
             </button>
           )}
         </div>
@@ -232,7 +280,7 @@ export function OrbitalStage({
 
       {/* Accretion Context Banner when viewing a branched version */}
       {accretionReason && (
-        <div className="border-b border-violet-400/15 bg-violet-500/8 px-4 py-2.5 text-xs text-violet-100 sm:px-5">
+        <div className="border-b border-violet-400/15 bg-violet-500/8 px-4 py-2 text-xs text-violet-100 sm:px-5">
           <span className="font-semibold text-violet-200">
             Accretion rationale:{" "}
           </span>
@@ -240,17 +288,23 @@ export function OrbitalStage({
         </div>
       )}
 
-      {/* VIEW 1: Celestial Orbital Stage */}
+      {/* VIEW 1: Celestial Orbital Stage ("The Dance") */}
       {viewMode === "orbital" ? (
-        <div className="relative min-h-[360px] w-full overflow-hidden bg-[radial-gradient(circle_at_50%_48%,rgba(30,41,72,0.52)_0%,rgba(7,11,20,0.95)_76%)] sm:min-h-[410px]">
-          {/* Decorative Astronomical Grid & Gravitational Arcs */}
+        <div
+          className={cn(
+            "relative w-full flex-1 overflow-hidden bg-[radial-gradient(circle_at_50%_48%,rgba(27,40,74,0.55)_0%,rgba(7,11,20,0.97)_74%)]",
+            immersive
+              ? "min-h-[420px] sm:min-h-[520px] lg:min-h-[580px] xl:min-h-[620px]"
+              : "min-h-[360px] sm:min-h-[410px]"
+          )}
+        >
+          {/* Decorative Astronomical Grid & Subtle Ambient Arcs */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             className="pointer-events-none absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
-            {/* Subtle starfield */}
             {STARFIELD.map((star, idx) => (
               <circle
                 key={idx}
@@ -263,8 +317,8 @@ export function OrbitalStage({
               />
             ))}
 
-            {/* Concentric astrolabe orbital rings */}
-            <g className="animate-orbit-ring" opacity="0.22">
+            {/* Quiet astrolabe rings */}
+            <g className="animate-orbit-ring" opacity="0.18">
               <ellipse
                 cx="50"
                 cy="50"
@@ -272,78 +326,60 @@ export function OrbitalStage({
                 ry="34"
                 fill="none"
                 stroke="#94a3b8"
-                strokeWidth="0.18"
-                strokeDasharray="1.2 1.8"
+                strokeWidth="0.16"
+                strokeDasharray="1.2 2.0"
               />
             </g>
-            <g className="animate-orbit-ring-reverse" opacity="0.18">
+            <g className="animate-orbit-ring-reverse" opacity="0.14">
               <ellipse
                 cx="50"
                 cy="50"
-                rx="24"
-                ry="21"
+                rx="23"
+                ry="20"
                 fill="none"
                 stroke="#e5b567"
-                strokeWidth="0.16"
-                strokeDasharray="0.7 1.4"
+                strokeWidth="0.14"
+                strokeDasharray="0.7 1.6"
               />
             </g>
 
-            {/* Crosshair meridian ticks */}
-            <line
-              x1="50"
-              y1="6"
-              x2="50"
-              y2="94"
-              stroke="#64748b"
-              strokeWidth="0.09"
-              strokeOpacity="0.22"
-            />
-            <line
-              x1="6"
-              y1="50"
-              x2="94"
-              y2="50"
-              stroke="#64748b"
-              strokeWidth="0.09"
-              strokeOpacity="0.22"
-            />
-
-            {/* Gravitational proximity curves between conceptual bodies */}
+            {/* Subtle proximity arcs (express open inquiry, not empirical score) */}
             {connectionPairs.map(({ a, b, involvesAdded }, idx) => {
               const mx = (a.xPct + b.xPct) / 2;
               const my = (a.yPct + b.yPct) / 2;
-              // Gentle curve bowed slightly toward center (50, 50)
-              const cx = mx + (50 - mx) * 0.22;
-              const cy = my + (50 - my) * 0.22;
+              const cx = mx + (50 - mx) * 0.2;
+              const cy = my + (50 - my) * 0.2;
               return (
                 <path
                   key={idx}
                   d={`M ${a.xPct} ${a.yPct} Q ${cx} ${cy} ${b.xPct} ${b.yPct}`}
                   fill="none"
                   stroke={involvesAdded ? "#a78bfa" : "#e5b567"}
-                  strokeWidth={involvesAdded ? "0.35" : "0.26"}
-                  strokeOpacity={involvesAdded ? "0.52" : "0.38"}
-                  strokeDasharray={involvesAdded ? "none" : "1.1 1.1"}
+                  strokeWidth={involvesAdded ? "0.28" : "0.2"}
+                  strokeOpacity={involvesAdded ? "0.4" : "0.24"}
+                  strokeDasharray={involvesAdded ? "none" : "1.1 1.4"}
                 />
               );
             })}
           </svg>
 
-          {/* Subtle center inquiry emblem */}
+          {/* Subtle center inquiry point — the space between concepts */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
           >
-            <div className="h-3 w-3 rounded-full border border-amber-300/35 bg-amber-300/15 shadow-[0_0_24px_rgba(229,181,103,0.45)]" />
+            <div className="animate-dance-halo h-4 w-4 rounded-full border border-amber-300/30 bg-amber-300/12 shadow-[0_0_28px_rgba(229,181,103,0.4)]" />
           </div>
 
-          {/* Interactive Conceptual Bodies */}
+          {/* Dancing Conceptual Orbs */}
           {bodies.map(({ constituent, concept, xPct, yPct, isAdded }, idx) => {
             const discipline = getDisciplineMeta(concept.discipline);
             const roleMeta = getRoleMeta(constituent.role);
             const isSelected = selectedConceptId === concept.id;
             const isInvestigated = investigatedSet.has(concept.id);
+            const danceClass = immersive
+              ? DANCE_CLASSES[idx % DANCE_CLASSES.length]
+              : "animate-orbit-drift";
 
             return (
               <div
@@ -356,35 +392,46 @@ export function OrbitalStage({
               >
                 <div
                   className={cn(
-                    "animate-orbit-drift",
-                    idx % 2 === 1 && "[animation-delay:-3.2s]",
-                    idx % 3 === 2 && "[animation-delay:-1.7s]"
+                    danceClass,
+                    idx % 2 === 1 && "[animation-delay:-7s]",
+                    idx % 3 === 2 && "[animation-delay:-13s]"
                   )}
                 >
                   <button
                     type="button"
                     onClick={() => onSelectConcept(concept.id)}
                     aria-pressed={isSelected}
-                    aria-label={`${concept.name}, ${discipline.label}${roleMeta ? `, role: ${roleMeta.label}` : ""}${isInvestigated ? ", investigated" : ", click to inspect definition"}`}
+                    aria-label={`${concept.name}, ${discipline.label}${roleMeta ? `, role: ${roleMeta.label}` : ""}${isInvestigated ? ", investigated" : ", select to inspect definition"}`}
                     className={cn(
-                      "group relative flex w-[142px] flex-col items-center rounded-2xl border px-3 py-3 text-center transition-all sm:w-[176px] sm:px-4 sm:py-3.5",
+                      "group relative flex flex-col items-center justify-center text-center transition-all focus-visible:ring-2 focus-visible:ring-amber-300",
+                      immersive
+                        ? cn(
+                            "animate-dance-membrane border px-4 py-4 sm:px-6 sm:py-6",
+                            isCrowded
+                              ? "min-h-[120px] w-[144px] sm:min-h-[144px] sm:w-[184px] lg:min-h-[156px] lg:w-[200px]"
+                              : "min-h-[154px] w-[162px] sm:min-h-[196px] sm:w-[216px] lg:min-h-[224px] lg:w-[248px] xl:min-h-[240px] xl:w-[268px]"
+                          )
+                        : "w-[144px] rounded-2xl border px-3 py-3 sm:w-[176px] sm:px-4 sm:py-3.5",
                       isSelected
-                        ? "border-amber-300/75 bg-slate-900/95 ring-2 ring-amber-300/35"
-                        : "border-slate-300/18 bg-slate-950/82 hover:border-slate-200/40 hover:bg-slate-900/92"
+                        ? "border-amber-300/70 bg-slate-900/92 ring-2 ring-amber-300/30"
+                        : "border-slate-300/20 bg-slate-950/76 hover:border-slate-200/45 hover:bg-slate-900/88"
                     )}
                     style={{
                       boxShadow: isSelected
-                        ? `0 0 38px -6px ${discipline.glowRgba}, 0 0 0 1px rgba(229,181,103,0.35)`
-                        : `0 0 28px -10px ${discipline.glowRgba}`,
+                        ? `0 0 52px -8px ${discipline.glowRgba}, inset 0 0 32px -16px ${discipline.glowRgba}`
+                        : `0 0 38px -12px ${discipline.glowRgba}, inset 0 0 24px -18px ${discipline.glowRgba}`,
                     }}
                   >
-                    {/* Luminous Star Core */}
+                    {/* Luminous Core Dot */}
                     <div className="relative mb-2 flex items-center justify-center">
                       <span
-                        className="h-3.5 w-3.5 rounded-full"
+                        className={cn(
+                          "rounded-full",
+                          immersive ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5"
+                        )}
                         style={{
                           backgroundColor: discipline.accentHex,
-                          boxShadow: `0 0 16px 3px ${discipline.glowRgba}`,
+                          boxShadow: `0 0 18px 4px ${discipline.glowRgba}`,
                         }}
                       />
                       {isInvestigated && (
@@ -395,18 +442,32 @@ export function OrbitalStage({
                       )}
                     </div>
 
-                    {/* Concept Title */}
-                    <span className="font-display text-base leading-tight font-medium text-slate-50 sm:text-lg">
+                    {/* Concept Title — always upright, high contrast, wraps long labels cleanly */}
+                    <span
+                      className={cn(
+                        "font-display max-w-full break-words font-medium text-slate-50",
+                        immersive
+                          ? isCrowded
+                            ? "text-base leading-snug sm:text-lg lg:text-xl"
+                            : "text-lg leading-snug sm:text-2xl lg:text-[26px]"
+                          : "text-base leading-tight sm:text-lg"
+                      )}
+                    >
                       {concept.name}
                     </span>
 
-                    {/* Discipline Tag */}
-                    <span
-                      className="mt-1 text-[11px] font-medium"
-                      style={{ color: discipline.accentHex }}
-                    >
-                      {discipline.shortLabel}
-                    </span>
+                    {/* Optional Discipline Tag */}
+                    {showDisciplineLabels && (
+                      <span
+                        className={cn(
+                          "mt-1 font-medium",
+                          immersive ? "text-[11px] sm:text-xs" : "text-[11px]"
+                        )}
+                        style={{ color: discipline.accentHex }}
+                      >
+                        {discipline.shortLabel}
+                      </span>
+                    )}
 
                     {/* Optional Role / Anchored / Accreted Badges */}
                     {(constituent.anchored || roleMeta || isAdded) && (
@@ -430,19 +491,36 @@ export function OrbitalStage({
                       </div>
                     )}
 
-                    <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-slate-400 group-hover:text-amber-200">
-                      <Eye className="h-2.5 w-2.5" />
-                      {isSelected ? "Inspecting" : "Inspect"}
-                    </span>
+                    {!immersive && (
+                      <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-slate-400 group-hover:text-amber-200">
+                        <Eye className="h-2.5 w-2.5" />
+                        {isSelected ? "Inspecting" : "Inspect"}
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>
             );
           })}
+
+          {/* Whisper-quiet swipe/inspect hint in immersive mode */}
+          {immersive && (
+            <div className="pointer-events-none absolute right-4 bottom-3 left-4 flex items-center justify-center">
+              <p className="rounded-full border border-slate-400/12 bg-slate-950/65 px-3 py-1 text-center text-[11px] text-slate-400 backdrop-blur-sm">
+                Tap any orb to investigate · Use edge handles or swipe for
+                Investigation &amp; Evaluation
+              </p>
+            </div>
+          )}
         </div>
       ) : (
-        /* VIEW 2: Structured Accessible Text Cards Alternative */
-        <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+        /* VIEW 2: Stacked / Structured Accessible Text Cards Alternative */
+        <div
+          className={cn(
+            "grid flex-1 gap-3 p-4 sm:grid-cols-2 sm:p-5",
+            immersive && "min-h-[380px] content-start"
+          )}
+        >
           {bodies.map(({ constituent, concept, isAdded }) => {
             const discipline = getDisciplineMeta(concept.discipline);
             const roleMeta = getRoleMeta(constituent.role);
@@ -463,24 +541,26 @@ export function OrbitalStage({
                 )}
               >
                 <div className="flex w-full items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span
-                        className="h-2.5 w-2.5 rounded-full"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: discipline.accentHex }}
                       />
-                      <span className="font-display text-lg font-medium text-slate-50">
+                      <span className="font-display break-words text-lg font-medium text-slate-50">
                         {concept.name}
                       </span>
                     </div>
-                    <p
-                      className="mt-0.5 text-xs font-medium"
-                      style={{ color: discipline.accentHex }}
-                    >
-                      {discipline.label} · {concept.subtopic}
-                    </p>
+                    {showDisciplineLabels && (
+                      <p
+                        className="mt-0.5 text-xs font-medium"
+                        style={{ color: discipline.accentHex }}
+                      >
+                        {discipline.label} · {concept.subtopic}
+                      </p>
+                    )}
                   </div>
-                  <span className="font-mono-meta rounded border border-slate-400/20 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  <span className="font-mono-meta shrink-0 rounded border border-slate-400/20 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
                     {DIFFICULTY_LABELS[concept.difficulty]}
                   </span>
                 </div>
@@ -519,35 +599,39 @@ export function OrbitalStage({
         </div>
       )}
 
-      {/* Stage Bottom Prompt Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/12 bg-slate-950/55 px-4 py-2.5 text-xs text-slate-400 sm:px-5">
-        <p>
-          {readOnlyDemo ? (
-            <span>
-              Select any celestial body above to inspect its role and definition
-              in this illustration.
-            </span>
-          ) : uninspectedCount > 0 ? (
-            <>
-              <span className="font-medium text-amber-200">
-                {uninspectedCount}{" "}
-                {uninspectedCount === 1 ? "concept" : "concepts"} not yet
-                inspected.
-              </span>{" "}
-              Select each celestial body to review its definition before
-              evaluating.
-            </>
-          ) : (
-            <span>
-              All bodies in this configuration have been inspected. What becomes
-              possible—or stays separate—in proximity?
-            </span>
-          )}
-        </p>
-        <span className="font-mono-meta text-[11px] text-slate-500">
-          Proximity invites interrogation, not forced connections
-        </span>
-      </div>
+      {/* Activity Strip (D05) when provided, or fallback calm prompt bar for demo/split view */}
+      {activityStrip ? (
+        activityStrip
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/12 bg-slate-950/55 px-4 py-2.5 text-xs text-slate-400 sm:px-5">
+          <p>
+            {readOnlyDemo ? (
+              <span>
+                Select any celestial body above to inspect its role and
+                definition in this illustration.
+              </span>
+            ) : uninspectedCount > 0 ? (
+              <>
+                <span className="font-medium text-amber-200">
+                  {uninspectedCount}{" "}
+                  {uninspectedCount === 1 ? "concept" : "concepts"} not yet
+                  inspected.
+                </span>{" "}
+                Select each celestial body to review its definition before
+                evaluating.
+              </>
+            ) : (
+              <span>
+                All bodies in this configuration have been inspected. What
+                becomes possible—or stays separate—in proximity?
+              </span>
+            )}
+          </p>
+          <span className="font-mono-meta text-[11px] text-slate-500">
+            Proximity invites interrogation, not forced connections
+          </span>
+        </div>
+      )}
     </section>
   );
 }

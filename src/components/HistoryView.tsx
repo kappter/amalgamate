@@ -1,11 +1,13 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
+  BookMarked,
   Download,
   GitBranch,
   History,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -13,6 +15,7 @@ import { useAmalgamator } from "@/contexts/AmalgamatorContext";
 import { getDisciplineMeta } from "@/modules/concept-banks";
 import {
   getClassificationMeta,
+  getConceptionNotesForVersion,
   getEvaluationsForVersion,
   getLatestEvaluationForVersion,
 } from "@/modules/evaluations";
@@ -27,6 +30,7 @@ type HistoryFilter =
   | "all"
   | "evaluated"
   | "unevaluated"
+  | "noted"
   | "branched"
   | "revised";
 
@@ -56,7 +60,11 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
         const evals = state.evaluations.filter(
           (e) => e.amalgamationId === amalgamation.id
         );
+        const notes = state.conceptionNotes.filter(
+          (n) => n.amalgamationId === amalgamation.id
+        );
         const hasPositionChange = evals.some((e) => e.isPositionChange);
+        const hasPioneer = evals.some((e) => e.isExplicitPioneerProposal);
         const hasBranches = versions.length > 1;
 
         const allConceptNames = Array.from(
@@ -68,8 +76,9 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
             )
           )
         );
-        const allRationales = evals
+        const allText = evals
           .map((e) => e.rationale ?? "")
+          .concat(notes.map((n) => n.content))
           .concat(versions.map((v) => v.accretionReason ?? ""))
           .join(" ");
 
@@ -77,22 +86,36 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
           amalgamation,
           versions,
           evals,
+          notes,
           hasPositionChange,
+          hasPioneer,
           hasBranches,
-          searchableText: `${allConceptNames.join(" ")} ${allRationales}`.toLowerCase(),
+          searchableText: `${allConceptNames.join(" ")} ${allText}`.toLowerCase(),
         };
       })
       .filter((item) => {
         if (filter === "evaluated" && item.evals.length === 0) return false;
         if (filter === "unevaluated" && item.evals.length > 0) return false;
+        if (filter === "noted" && item.notes.length === 0) return false;
         if (filter === "branched" && !item.hasBranches) return false;
         if (filter === "revised" && !item.hasPositionChange) return false;
-        if (query.trim() && !item.searchableText.includes(query.trim().toLowerCase())) {
+        if (
+          query.trim() &&
+          !item.searchableText.includes(query.trim().toLowerCase())
+        ) {
           return false;
         }
         return true;
       });
-  }, [state.amalgamations, state.versions, state.evaluations, catalog, filter, query]);
+  }, [
+    state.amalgamations,
+    state.versions,
+    state.evaluations,
+    state.conceptionNotes,
+    catalog,
+    filter,
+    query,
+  ]);
 
   const handleExport = () => {
     const json = exportLocalHistory();
@@ -135,12 +158,12 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
               </span>
             </div>
             <h1 className="font-display mt-1 text-2xl font-medium text-slate-50">
-              Encounters, Accretions & Revisions
+              Encounters, Conception Notes, Accretions &amp; Revisions
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Every encounter, branch, evaluation, and position change is stored
-              locally in your browser using versioned identifiers ready for
-              future relational persistence.
+              Every encounter, conception note, branch, evaluation, explicit
+              local pioneer proposal, and position change is preserved locally
+              with device timestamps.
             </p>
           </div>
 
@@ -219,7 +242,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search encounters by concept or written rationale..."
+              placeholder="Search concepts, conception notes, or rationales..."
               aria-label="Search encounter history"
               className="w-full rounded-xl border border-slate-400/20 bg-slate-950/75 py-2 pr-3 pl-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-300/60 focus:outline-none"
             />
@@ -231,6 +254,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                 { id: "all", label: "All" },
                 { id: "evaluated", label: "Evaluated" },
                 { id: "unevaluated", label: "Unevaluated" },
+                { id: "noted", label: "With Notes" },
                 { id: "branched", label: "Branched" },
                 { id: "revised", label: "Position Changes" },
               ] as const
@@ -267,7 +291,15 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
       ) : (
         <div className="space-y-3">
           {enriched.map(
-            ({ amalgamation, versions, evals, hasBranches, hasPositionChange }) => {
+            ({
+              amalgamation,
+              versions,
+              evals,
+              notes,
+              hasBranches,
+              hasPositionChange,
+              hasPioneer,
+            }) => {
               const focusMeta = amalgamation.focusDiscipline
                 ? getDisciplineMeta(amalgamation.focusDiscipline)
                 : null;
@@ -290,10 +322,22 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                           {versions.length} versions
                         </span>
                       )}
+                      {hasPioneer && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-300/40 bg-amber-300/12 px-2 py-0.5 text-amber-200">
+                          <Sparkles className="h-3 w-3" />
+                          Local pioneer
+                        </span>
+                      )}
                       {hasPositionChange && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-300/35 bg-amber-300/10 px-2 py-0.5 text-amber-200">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/35 bg-sky-400/10 px-2 py-0.5 text-sky-200">
                           <RefreshCw className="h-3 w-3" />
                           Position revised
+                        </span>
+                      )}
+                      {notes.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-sky-200">
+                          <BookMarked className="h-3 w-3" />
+                          {notes.length} {notes.length === 1 ? "note" : "notes"}
                         </span>
                       )}
                       <span className="font-mono-meta text-[11px] text-slate-500">
@@ -321,6 +365,10 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                       const vEvals = getEvaluationsForVersion(
                         version.id,
                         state.evaluations
+                      );
+                      const vNotes = getConceptionNotesForVersion(
+                        version.id,
+                        state.conceptionNotes
                       );
                       const latest = getLatestEvaluationForVersion(
                         version.id,
@@ -352,9 +400,15 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                                 Accretion: {version.accretionReason}
                               </p>
                             )}
+                            {vNotes.length > 0 && (
+                              <p className="mt-1 text-xs text-sky-200/90">
+                                Conception note ({vNotes.length}): &ldquo;
+                                {vNotes[0].content}&rdquo;
+                              </p>
+                            )}
                             {latest?.rationale && (
                               <p className="mt-1 text-xs text-slate-400">
-                                &ldquo;{latest.rationale}&rdquo;
+                                Justification: &ldquo;{latest.rationale}&rdquo;
                               </p>
                             )}
                           </div>
