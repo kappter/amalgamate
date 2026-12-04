@@ -155,7 +155,20 @@ Authentication and Independent Universes (`src/modules/supabase/`, `src/contexts
 
 Copy `.env.example` to `.env.local` and supply only public browser keys (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; never a service-role key). When those variables are omitted, the application runs seamlessly in Personal Local Universe mode without simulating multi-user activity. Version-controlled database files live under `supabase/migrations/`, `supabase/seed/seed_bank_v1.sql` (generated via `pnpm seed:sql`), and `supabase/tests/rls_and_acceptance.sql`.
 
+## December 3 participant field notes and proposed next milestones
+
+Following the live M1 deployment and creation of Genesis Observatory, founder feedback identified the next exploration, reflection, knowledge-curation and business workstreams.
+
+| Document | Scope |
+|---|---|
+| [Participant field notes](docs/journal/2026-12-03_FIELD_NOTES.md) | Founder observations from actual use |
+| [M1.1: The Art of Exploration](docs/milestones/M1.1_THE_ART_OF_EXPLORATION.md) | E01–E10 backlog, proposed M1.1–M1.3 sequencing and acceptance criteria |
+| [Curricular Atlas](docs/CURRICULAR_ATLAS.md) | Academic source research and Intelligent Add / Concept Curator |
+| [AI-assisted operations](docs/AI_ASSISTED_OPERATIONS.md) | Parallel commercialization and founder approval model |
+
+These are proposals, not implementation claims. Complete live M1 multi-user acceptance before starting the next development cycle.
+
 ## Status
-Milestone 1 (**First Contact**) implemented on branch `milestone-1/first-contact` for founder review prior to merge or deployment. Existing design documents in `/docs` remain untouched as the vision source of truth. No license has yet been selected.
+Milestone 1 (**First Contact**) deployed from main (initial M1 commit `c47299e`). Live registration and private universe creation observed; persistent evaluations, multi-user interaction and evidence submission remain to be verified. Existing design documents in `/docs` remain untouched as the vision source of truth. No license has yet been selected.
 
 **Embrace the random. Investigate the relationship. Preserve the journey.**
