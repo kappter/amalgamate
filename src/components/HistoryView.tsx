@@ -6,6 +6,7 @@ import {
   GitBranch,
   History,
   RefreshCw,
+  RotateCw,
   Search,
   Sparkles,
   Trash2,
@@ -32,12 +33,14 @@ type HistoryFilter =
   | "unevaluated"
   | "noted"
   | "branched"
-  | "revised";
+  | "revised"
+  | "revisited";
 
 export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
   const {
     state,
     catalog,
+    metrics,
     exportLocalHistory,
     importLocalHistory,
     resetLocalHistory,
@@ -66,6 +69,14 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
         const hasPositionChange = evals.some((e) => e.isPositionChange);
         const hasPioneer = evals.some((e) => e.isExplicitPioneerProposal);
         const hasBranches = versions.length > 1;
+        const revisitCount = versions.reduce(
+          (max, v) =>
+            Math.max(
+              max,
+              metrics.revisitCountByCanonicalKey[v.canonicalConceptKey] ?? 0
+            ),
+          0
+        );
 
         const allConceptNames = Array.from(
           new Set(
@@ -90,6 +101,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
           hasPositionChange,
           hasPioneer,
           hasBranches,
+          revisitCount,
           searchableText: `${allConceptNames.join(" ")} ${allText}`.toLowerCase(),
         };
       })
@@ -99,6 +111,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
         if (filter === "noted" && item.notes.length === 0) return false;
         if (filter === "branched" && !item.hasBranches) return false;
         if (filter === "revised" && !item.hasPositionChange) return false;
+        if (filter === "revisited" && item.revisitCount === 0) return false;
         if (
           query.trim() &&
           !item.searchableText.includes(query.trim().toLowerCase())
@@ -112,6 +125,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
     state.versions,
     state.evaluations,
     state.conceptionNotes,
+    metrics.revisitCountByCanonicalKey,
     catalog,
     filter,
     query,
@@ -257,6 +271,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                 { id: "noted", label: "With Notes" },
                 { id: "branched", label: "Branched" },
                 { id: "revised", label: "Position Changes" },
+                { id: "revisited", label: "Revisited" },
               ] as const
             ).map((opt) => (
               <button
@@ -299,6 +314,7 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
               hasBranches,
               hasPositionChange,
               hasPioneer,
+              revisitCount,
             }) => {
               const focusMeta = amalgamation.focusDiscipline
                 ? getDisciplineMeta(amalgamation.focusDiscipline)
@@ -338,6 +354,13 @@ export function HistoryView({ onRevisitEncounter }: HistoryViewProps) {
                         <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-sky-200">
                           <BookMarked className="h-3 w-3" />
                           {notes.length} {notes.length === 1 ? "note" : "notes"}
+                        </span>
+                      )}
+                      {revisitCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">
+                          <RotateCw className="h-3 w-3" />
+                          {revisitCount}{" "}
+                          {revisitCount === 1 ? "revisit" : "revisits"}
                         </span>
                       )}
                       <span className="font-mono-meta text-[11px] text-slate-500">

@@ -121,6 +121,69 @@ export function classifyHorizontalSwipe(
   return dx > 0 ? "right" : "left";
 }
 
+/**
+ * Classifies touch gestures on the contemplation stage into horizontal drawer
+ * swipes (left/right) or vertical exploration gestures (up = select Potential
+ * with confirmation, down = Next Encounter) while strictly guarding against
+ * normal page scrolling, text selection, form controls, open drawers, and
+ * mobile OS/browser edge gestures (M1.1 E04).
+ */
+export function classifyStageSwipe(
+  input: StageSwipeGestureInput
+): StageSwipeDirection {
+  const {
+    startX,
+    startY,
+    endX,
+    endY,
+    elapsedMs,
+    viewportWidth,
+    viewportHeight,
+    startedInInteractiveControl = false,
+    drawerOpen = false,
+    hasTextSelection = false,
+    scrollYAtStart = 0,
+    scrollYAtEnd = 0,
+    minVerticalDistancePx = 68,
+    verticalDominanceRatio = 1.65,
+    topEdgeGuardPx = 72,
+    bottomEdgeGuardPx = 44,
+    maxDurationMs = 750,
+  } = input;
+
+  if (startedInInteractiveControl || hasTextSelection) return null;
+
+  // Horizontal drawer gestures remain supported (including dismissing an open drawer)
+  const horizontal = classifyHorizontalSwipe(input);
+  if (horizontal) return horizontal;
+
+  // Vertical stage swipes are ONLY active on the unobstructed contemplation stage
+  if (drawerOpen) return null;
+  if (elapsedMs < 0 || elapsedMs > maxDurationMs) return null;
+
+  // If the page actually scrolled during the touch, treat it as scrolling, never a swipe action
+  if (Math.abs(scrollYAtEnd - scrollYAtStart) > 8) return null;
+
+  // Guard top edge (pull-to-refresh / browser chrome) and bottom edge (OS home gesture bar)
+  if (
+    viewportHeight > (topEdgeGuardPx + bottomEdgeGuardPx) * 2 &&
+    (startY < topEdgeGuardPx || startY > viewportHeight - bottomEdgeGuardPx)
+  ) {
+    return null;
+  }
+
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+
+  if (absY < minVerticalDistancePx) return null;
+  if (absX > 0 && absY / absX < verticalDominanceRatio) return null;
+
+  // Swipe up (dy < 0) -> Potential confirmation; Swipe down (dy > 0) -> Next Encounter
+  return dy < 0 ? "up" : "down";
+}
+
 export interface ContemplationPrompt {
   id:
     | "uninspected"
@@ -182,4 +245,25 @@ export function getContemplationPrompt(context: {
     headline: "Room for independent thought",
     body: "Hold these ideas together quietly. Ask what conditions link them—or why they remain distinct.",
   };
+}
+export type StageSwipeDirection = "left" | "right" | "up" | "down" | null;
+
+export interface StageSwipeGestureInput extends SwipeGestureInput {
+  viewportHeight: number;
+  /** True when a drawer or modal is currently open (vertical swipes must not hijack drawer scroll) */
+  drawerOpen?: boolean;
+  /** True when the user has an active non-empty text selection */
+  hasTextSelection?: boolean;
+  /** Current window scrollY at gesture start */
+  scrollYAtStart?: number;
+  /** Current window scrollY at gesture end */
+  scrollYAtEnd?: number;
+  /** Minimum vertical travel in px for intentional swipe-up / swipe-down (default 68) */
+  minVerticalDistancePx?: number;
+  /** Minimum ratio of |dy| / |dx| for vertical stage swipes (default 1.65) */
+  verticalDominanceRatio?: number;
+  /** Top edge guard in px to avoid clashing with browser pull-to-refresh (default 72) */
+  topEdgeGuardPx?: number;
+  /** Bottom edge guard in px to avoid clashing with mobile OS gesture bars (default 44) */
+  bottomEdgeGuardPx?: number;
 }

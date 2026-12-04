@@ -281,6 +281,7 @@ export interface ExistenceEvidence {
 export type IntellectualEventType =
   | "concept_investigated"
   | "encounter_created"
+  | "encounter_revisited"
   | "conception_noted"
   | "evaluation_recorded"
   | "pioneer_proposal_recorded"
@@ -342,6 +343,16 @@ export interface DisciplineCoverage {
  * Derived local participation counters (no universal reputation score).
  */
 export interface DerivedParticipationMetrics {
+  /** Total non-demo encounters experienced (initial encounters + revisits) */
+  totalEncounters: number;
+  /** Distinct canonical concept configurations encountered at least once */
+  uniqueConfigurationsEncountered: number;
+  /** Total revisits across already-encountered canonical concept configurations (E05) */
+  revisitCount: number;
+  /** Distinct canonical configurations revisited at least once */
+  revisitedConfigurationsCount: number;
+  /** Per-canonical-configuration revisit counts (order-independent) */
+  revisitCountByCanonicalKey: Record<string, number>;
   /** Raw submitted evaluations across all encounters and revisions */
   lifetimeEvaluationCount: number;
   /** Distinct logical encounters (Amalgamations) evaluated at least once */
@@ -388,6 +399,8 @@ export interface DerivedParticipationMetrics {
  */
 export interface CanonicalActivitySummary {
   canonicalConceptKey: string;
+  /** Number of distinct revisits to this canonical configuration (excluding initial encounter) */
+  revisitCount: number;
   /** Raw evaluation events recorded locally on this exact canonical configuration */
   evaluationEventCount: number;
   /** Distinct local evaluators (0 or 1 in local-only prototype; never fabricated) */

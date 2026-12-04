@@ -65,8 +65,14 @@ export function ObservatoryHeader({
   evaluationCount,
 }: ObservatoryHeaderProps) {
   const { reducedMotion, toggleReducedMotion } = useMotion();
-  const { user, participationState, activeUniverse, unreadActivityCount } =
-    useAuthUniverse();
+  const {
+    user,
+    hasActiveSession,
+    pendingEmailConfirmation,
+    participationState,
+    activeUniverse,
+    unreadActivityCount,
+  } = useAuthUniverse();
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-400/15 bg-[#070b14]/88 backdrop-blur-md">
@@ -113,13 +119,13 @@ export function ObservatoryHeader({
                 Amalgamator
               </span>
               <span className="font-mono-meta rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wider text-amber-200 uppercase">
-                M1
+                M1.1
               </span>
             </div>
             <p className="hidden whitespace-nowrap text-[11px] text-slate-400 sm:block">
               {activeUniverse
-                ? `First Contact · ${activeUniverse.name}`
-                : "First Contact · Living Observatory"}
+                ? `The Art of Exploration · ${activeUniverse.name}`
+                : "The Art of Exploration · Living Observatory"}
             </p>
           </div>
         </button>
@@ -222,16 +228,22 @@ export function ObservatoryHeader({
             title="Identity & Participation (Local, Guest, or Registered)"
             className={cn(
               "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-              participationState === "registered"
+              hasActiveSession && participationState === "registered"
                 ? "border-emerald-400/35 bg-emerald-400/10 text-emerald-200"
-                : participationState === "anonymous_authenticated"
+                : hasActiveSession && participationState === "anonymous_authenticated"
                   ? "border-sky-400/35 bg-sky-400/10 text-sky-200"
-                  : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
+                  : pendingEmailConfirmation
+                    ? "border-amber-300/45 bg-amber-300/12 text-amber-100"
+                    : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
             )}
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden max-w-[90px] truncate lg:inline">
-              {user ? user.displayName : "Sign In"}
+              {hasActiveSession && user
+                ? user.displayName
+                : pendingEmailConfirmation
+                  ? "Confirm Email"
+                  : "Sign In"}
             </span>
           </button>
 

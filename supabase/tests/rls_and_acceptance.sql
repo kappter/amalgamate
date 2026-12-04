@@ -49,6 +49,11 @@ DECLARE
   v_self_verify_blocked boolean := false;
   v_outsider_ev_blocked boolean := false;
   v_delete_blocked boolean := false;
+  v_revisit_1 jsonb;
+  v_revisit_dup jsonb;
+  v_revisit_2 jsonb;
+  v_passport_a jsonb;
+  v_passport_outsider_blocked boolean := false;
 BEGIN
   -- 0. Create auth.users entries (simulating Supabase Auth: registered A, B, C + anon D)
   INSERT INTO auth.users (id, email, is_anonymous, raw_user_meta_data)
@@ -613,8 +618,93 @@ BEGIN
   END;
   ASSERT v_outsider_ev_blocked = true, 'Outsider C was not blocked by get_amalgamation_evidence';
 
+  -- ==========================================================================
+  -- Milestone 1.1 ("The Art of Exploration"): Revisits (E05) & Badges (E03)
+  -- ==========================================================================
   EXECUTE 'RESET ROLE';
-  RAISE NOTICE 'ALL MILESTONE 1 POSTGRESQL MIGRATION, RLS, SECURITY & WORKSTREAM H ASSERTIONS PASSED!';
+  PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+
+  -- 1) Revisit a previously encountered canonical pair in REVERSED order -> is_revisit = true!
+  v_revisit_1 := public.record_shared_encounter(
+    v_univ.id,
+    ARRAY['concept_bio_homeostasis', 'concept_bio_symbiosis'],
+    'random',
+    NULL,
+    'visit_key_m11_1'
+  );
+  ASSERT (v_revisit_1 ->> 'is_revisit')::boolean = true,
+    'Expected order-independent canonical revisit to be flagged is_revisit = true';
+  ASSERT (v_revisit_1 ->> 'user_revisit_count')::integer = 1,
+    'Expected user_revisit_count = 1 after first revisit';
+
+  -- 2) Simulate accidental page refresh with the SAME client_visit_key -> deduplicated!
+  v_revisit_dup := public.record_shared_encounter(
+    v_univ.id,
+    ARRAY['concept_bio_symbiosis', 'concept_bio_homeostasis'],
+    'random',
+    NULL,
+    'visit_key_m11_1'
+  );
+  ASSERT (v_revisit_dup ->> 'deduplicated_refresh')::boolean = true,
+    'Expected identical client_visit_key to deduplicate refresh';
+  ASSERT (v_revisit_dup ->> 'user_revisit_count')::integer = 1,
+    'Refresh must NOT inflate user_revisit_count';
+
+  -- 3) Second genuine revisit with a NEW client_visit_key -> user_revisit_count = 2!
+  v_revisit_2 := public.record_shared_encounter(
+    v_univ.id,
+    ARRAY['concept_bio_symbiosis', 'concept_bio_homeostasis'],
+    'random',
+    NULL,
+    'visit_key_m11_2'
+  );
+  ASSERT (v_revisit_2 ->> 'user_revisit_count')::integer = 2,
+    'Expected user_revisit_count = 2 after second genuine revisit';
+
+  -- 4) Shared Universe Passport & Participation Badges (E03)
+  v_passport_a := public.get_my_universe_passport_summary(v_univ.id);
+  ASSERT (v_passport_a ->> 'revisit_count')::integer = 2,
+    format('Expected passport revisit_count = 2, got %s', v_passport_a ->> 'revisit_count');
+  ASSERT (v_passport_a ->> 'distinct_configurations_evaluated')::integer >= 2,
+    'Expected Participant A to have at least 2 distinct evaluated configurations';
+  ASSERT jsonb_array_length(v_passport_a -> 'earned_badges') = 1,
+    format('Expected exactly 1 earned badge (first_contact), got %s', jsonb_array_length(v_passport_a -> 'earned_badges'));
+  ASSERT (v_passport_a -> 'earned_badges' -> 0 ->> 'badge_id') = 'first_contact',
+    'Expected first_contact badge to be earned';
+
+  -- Re-evaluating the same configuration again must NEVER duplicate participant_badges!
+  PERFORM public.submit_shared_evaluation(
+    v_univ.id,
+    (v_ev_enc_a ->> 'amalgamation_version_id')::uuid,
+    'potentially_novel_meaningful',
+    'continue_investigating',
+    4,
+    'Reconsidered upon revisit.',
+    false
+  );
+  SELECT count(*) INTO v_count
+  FROM public.participant_badges
+  WHERE universe_id = v_univ.id AND user_id = v_user_a;
+  ASSERT v_count = 1, format('Duplicate badge awarded on re-evaluation! count=%s', v_count);
+
+  -- 5) Outsider C MUST NOT read Participant A badges or call get_my_universe_passport_summary
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+
+  SELECT count(*) INTO v_count FROM public.participant_badges WHERE universe_id = v_univ.id;
+  ASSERT v_count = 0, format('Outsider C saw %s badge rows via RLS!', v_count);
+
+  BEGIN
+    PERFORM public.get_my_universe_passport_summary(v_univ.id);
+  EXCEPTION WHEN OTHERS THEN
+    v_passport_outsider_blocked := true;
+  END;
+  ASSERT v_passport_outsider_blocked = true, 'Outsider C was not blocked by get_my_universe_passport_summary';
+
+  EXECUTE 'RESET ROLE';
+  RAISE NOTICE 'ALL MILESTONE 1 + 1.1 POSTGRESQL MIGRATION, RLS, SECURITY, EVIDENCE, REVISITS & BADGE ASSERTIONS PASSED!';
 END;
 $$;
 

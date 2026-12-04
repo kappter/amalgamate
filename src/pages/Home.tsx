@@ -2,9 +2,7 @@ import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   AlertTriangle,
   Columns2,
-  Compass,
   Maximize2,
-  Shuffle,
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +15,7 @@ import { ConceptInspector } from "@/components/ConceptInspector";
 import { ConceptionNotesPanel } from "@/components/ConceptionNotesPanel";
 import { EvaluationDeck } from "@/components/EvaluationDeck";
 import { EvidenceCollectionPanel } from "@/components/EvidenceCollectionPanel";
+import { ExplorationCompassBar } from "@/components/ExplorationCompassBar";
 import { HistoryView } from "@/components/HistoryView";
 import { KeyboardShortcutsModal } from "@/components/KeyboardShortcutsModal";
 import { LineageNavigator } from "@/components/LineageNavigator";
@@ -28,20 +27,22 @@ import {
 import { OrbitalStage } from "@/components/OrbitalStage";
 import { PassportView } from "@/components/PassportView";
 import { PeripheralDrawer } from "@/components/PeripheralDrawer";
+import { PotentialQuickConfirmModal } from "@/components/PotentialQuickConfirmModal";
 import { SailboatDemoView } from "@/components/SailboatDemoView";
 import { UniverseModal } from "@/components/UniverseModal";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import {
   getDisciplineMeta,
-  SEED_DISCIPLINES,
 } from "@/modules/concept-banks";
 import {
-  classifyHorizontalSwipe,
+  classifyStageSwipe,
   reduceDrawerState,
 } from "@/modules/dance/drawers";
+import type { CompassAction } from "@/modules/exploration";
 import { canRevealCollectiveEvidence } from "@/modules/evidence";
 import type {
+  Concept,
   DisciplineId,
   EvidenceDraftInput,
   EvidenceReportReason,
@@ -67,6 +68,7 @@ export default function Home() {
   const {
     state,
     catalog,
+    allConcepts,
     activeAmalgamation,
     activeVersion,
     activeAmalgamationVersions,
@@ -76,8 +78,20 @@ export default function Home() {
     activeLatestEvaluation,
     activeActivitySummary,
     metrics,
+    badgeProgress,
+    lastUnlockedBadges,
+    clearLastUnlockedBadges,
+    leftTarget,
+    rightTarget,
+    setLeftTarget,
+    setRightTarget,
+    toggleLeftLock,
+    toggleRightLock,
+    resetTargets,
+    compassNotice,
+    clearCompassNotice,
+    runCompassAction,
     storageWarning,
-    startRandomEncounter,
     startFocusEncounter,
     startEncounterFromConceptIds,
     inspectConcept,
@@ -110,10 +124,6 @@ export default function Home() {
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(
     null
   );
-  const [focusDiscipline, setFocusDiscipline] = useState<DisciplineId>(
-    SEED_DISCIPLINES[0]?.id ?? "physics-astronomy"
-  );
-  const [preferCrossDisciplinary, setPreferCrossDisciplinary] = useState(true);
   const [conceptionNoteDraft, setConceptionNoteDraft] = useState("");
   const [accretionOpen, setAccretionOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -121,12 +131,20 @@ export default function Home() {
   const [universesOpen, setUniversesOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
+  const [potentialConfirm, setPotentialConfirm] = useState<{
+    open: boolean;
+    source: "swipe_up" | "keyboard" | "button";
+  }>({ open: false, source: "button" });
 
-  // Touch/swipe tracking for peripheral drawers (D04)
+  // Stable visit key per active encounter transition for shared-universe refresh deduplication (E05)
+  const activeVisitKeyRef = useRef<string | null>(null);
+
+  // Touch/swipe tracking for 4-way stage gestures (D04 + E04)
   const touchStartRef = useRef<{
     x: number;
     y: number;
     time: number;
+    scrollY: number;
     inControl: boolean;
   } | null>(null);
 
@@ -151,15 +169,30 @@ export default function Home() {
     }
   }, [pendingInviteToken]);
 
+  // Subtle, non-interruptive participation badge celebration toast (E03)
+  useEffect(() => {
+    if (lastUnlockedBadges.length === 0) return;
+    for (const badge of lastUnlockedBadges) {
+      toast.success(`Badge Earned: ${badge.name}`, {
+        description: badge.tagline,
+      });
+    }
+    clearLastUnlockedBadges();
+  }, [lastUnlockedBadges, clearLastUnlockedBadges]);
+
   // Sync active encounter & refresh genuine shared Buzz when inside a shared universe
   useEffect(() => {
     if (!activeUniverse || !activeVersion || !activeAmalgamation) return;
     if (activeAmalgamation.isDemo) return;
     const conceptIds = activeVersion.constituents.map((c) => c.conceptId);
+    const visitKey =
+      activeVisitKeyRef.current ??
+      `boot_${activeUniverse.id}_${activeVersion.id}`;
     syncEncounterToActiveUniverse({
       conceptIds,
       mode: activeAmalgamation.mode,
       focusDisciplineId: activeAmalgamation.focusDiscipline ?? null,
+      clientVisitKey: visitKey,
     }).catch(() => {
       // Non-blocking: local stage remains responsive even if offline
     });
@@ -194,26 +227,60 @@ export default function Home() {
   };
 
   const handleNewRandom = () => {
-    const version = startRandomEncounter();
-    setSelectedConceptId(version.constituents[0]?.conceptId ?? null);
-    setActiveTab("encounter");
-    dispatchDrawer({ type: "close" });
-    toast.success("New random encounter initiated.");
+    const res = runCompassAction("drift");
+    if (res.ok && res.version) {
+      activeVisitKeyRef.current = res.visitKey;
+      setSelectedConceptId(res.version.constituents[0]?.conceptId ?? null);
+      setActiveTab("encounter");
+      dispatchDrawer({ type: "close" });
+      toast.success(
+        res.isRevisit
+          ? "Drifted into a familiar configuration (revisit recorded)."
+          : "Drifted across the full conceptual bank."
+      );
+    }
   };
 
-  const handleNewFocus = (disciplineOverride?: DisciplineId) => {
-    const chosen = disciplineOverride ?? focusDiscipline;
-    setFocusDiscipline(chosen);
-    const version = startFocusEncounter(chosen, preferCrossDisciplinary);
+  const handleCompassAction = (action: CompassAction) => {
+    const res = runCompassAction(action);
+    if (!res.ok) {
+      toast.message(res.message);
+      return;
+    }
+    if (res.version) {
+      activeVisitKeyRef.current = res.visitKey;
+      setSelectedConceptId(
+        action === "right"
+          ? (res.version.constituents[1]?.conceptId ??
+              res.version.constituents[0]?.conceptId ??
+              null)
+          : (res.version.constituents[0]?.conceptId ?? null)
+      );
+      setActiveTab("encounter");
+      dispatchDrawer({ type: "close" });
+      if (res.isRevisit) {
+        toast.message(
+          "Returning to a previously encountered configuration (revisit tracked)."
+        );
+      }
+    }
+  };
+
+  const handleFocusFromSubView = (discipline: DisciplineId) => {
+    setLeftTarget({ discipline, level: "any", locked: false });
+    setRightTarget({ discipline: "any", level: "any", locked: false });
+    const version = startFocusEncounter(discipline, true);
+    activeVisitKeyRef.current = `focus_${version.id}`;
     setSelectedConceptId(version.constituents[0]?.conceptId ?? null);
     setActiveTab("encounter");
     dispatchDrawer({ type: "close" });
     toast.success(
-      `Focus encounter anchored in ${getDisciplineMeta(chosen).label}.`
+      `Targeting ${getDisciplineMeta(discipline).label} on the left side.`
     );
   };
 
   const handleRevisit = (amalgamationId: string, versionId?: string) => {
+    activeVisitKeyRef.current = `revisit_${amalgamationId}_${versionId ?? "latest"}_${Date.now()}`;
     selectEncounter(amalgamationId, versionId);
     setActiveTab("encounter");
     dispatchDrawer({ type: "close" });
@@ -347,6 +414,7 @@ export default function Home() {
   };
 
   // Horizontal touch swipe handler for peripheral drawers (vertical-scroll safe)
+  // 4-way scroll-safe touch swipe handler (D04 horizontal drawers + E04 swipe-up Potential / swipe-down Explore)
   const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (layoutMode !== "dance" || e.touches.length !== 1) return;
     const touch = e.touches[0];
@@ -354,6 +422,7 @@ export default function Home() {
       x: touch.clientX,
       y: touch.clientY,
       time: Date.now(),
+      scrollY: typeof window !== "undefined" ? window.scrollY : 0,
       inControl: isInteractiveTarget(e.target),
     };
   };
@@ -365,20 +434,33 @@ export default function Home() {
     const touch = e.changedTouches[0];
     if (!touch) return;
 
-    const direction = classifyHorizontalSwipe({
+    const hasSelection =
+      typeof window !== "undefined" &&
+      Boolean(window.getSelection()?.toString().trim());
+
+    const direction = classifyStageSwipe({
       startX: start.x,
       startY: start.y,
       endX: touch.clientX,
       endY: touch.clientY,
       elapsedMs: Date.now() - start.time,
       viewportWidth: typeof window !== "undefined" ? window.innerWidth : 1024,
+      viewportHeight: typeof window !== "undefined" ? window.innerHeight : 768,
       startedInInteractiveControl: start.inControl,
+      drawerOpen: openDrawer !== "none" || potentialConfirm.open,
+      hasTextSelection: hasSelection,
+      scrollYAtStart: start.scrollY,
+      scrollYAtEnd: typeof window !== "undefined" ? window.scrollY : 0,
     });
 
     if (direction === "right") {
       dispatchDrawer({ type: "swipe_right" });
     } else if (direction === "left") {
       dispatchDrawer({ type: "swipe_left" });
+    } else if (direction === "up") {
+      setPotentialConfirm({ open: true, source: "swipe_up" });
+    } else if (direction === "down") {
+      handleCompassAction("explore");
     }
   };
 
@@ -391,7 +473,8 @@ export default function Home() {
         authOpen ||
         universesOpen ||
         activityOpen ||
-        migrationOpen
+        migrationOpen ||
+        potentialConfirm.open
       ) {
         return;
       }
@@ -412,18 +495,57 @@ export default function Home() {
       ) {
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey) return;
+
+      // Alt+Arrow compass shortcuts (E01)
+      if (e.altKey && activeTab === "encounter") {
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          handleCompassAction("broaden");
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          handleCompassAction("deepen");
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          handleCompassAction("left");
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          handleCompassAction("right");
+        }
+        return;
+      }
+      if (e.altKey) return;
+
+      // Shift+L / Shift+R independent side lock shortcuts (E02)
+      if (e.shiftKey && activeTab === "encounter") {
+        if (e.key === "L") {
+          e.preventDefault();
+          toggleLeftLock();
+          return;
+        }
+        if (e.key === "R") {
+          e.preventDefault();
+          toggleRightLock();
+          return;
+        }
+      }
 
       if (e.key === "?") {
         e.preventDefault();
         setShortcutsOpen((prev) => !prev);
-      } else if (e.key === "r" || e.key === "R") {
+      } else if ((e.key === "n" || e.key === "N") && activeTab === "encounter") {
+        e.preventDefault();
+        handleCompassAction("explore");
+      } else if ((e.key === "d" || e.key === "D") && activeTab === "encounter") {
         e.preventDefault();
         handleNewRandom();
+      } else if ((e.key === "p" || e.key === "P") && activeTab === "encounter") {
+        e.preventDefault();
+        setPotentialConfirm({ open: true, source: "keyboard" });
       } else if ((e.key === "i" || e.key === "I") && activeTab === "encounter") {
         e.preventDefault();
         setAccretionOpen(true);
-      } else if ((e.key === "l" || e.key === "L") && activeTab === "encounter") {
+      } else if (e.key === "l" && activeTab === "encounter") {
         e.preventDefault();
         setLayoutMode((prev) => (prev === "dance" ? "split" : "dance"));
         dispatchDrawer({ type: "close" });
@@ -490,6 +612,14 @@ export default function Home() {
     ? getDisciplineMeta(activeAmalgamation.focusDiscipline)
     : undefined;
 
+  const currentConcepts = useMemo(
+    () =>
+      (activeVersion?.constituents ?? [])
+        .map((c) => catalog.get(c.conceptId))
+        .filter((c): c is Concept => Boolean(c)),
+    [activeVersion, catalog]
+  );
+
   const isDanceMode = layoutMode === "dance";
 
   return (
@@ -545,115 +675,70 @@ export default function Home() {
             onTouchStart={handleStageTouchStart}
             onTouchEnd={handleStageTouchEnd}
           >
-            {/* Rapid Mode Switching & Layout Bar (D01, D09, D10) */}
-            <section
-              aria-label="Encounter mode controls"
-              className="celestial-panel rounded-2xl px-3.5 py-2.5 sm:px-4"
-            >
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                {/* Left: Primary Random encounter trigger */}
-                <div className="flex flex-wrap items-center gap-2">
+            {/* Exploration Compass (E01) + Independent Side Targeting (E02) */}
+            <div className="space-y-2">
+              <ExplorationCompassBar
+                allConcepts={allConcepts}
+                currentConcepts={currentConcepts}
+                leftTarget={leftTarget}
+                rightTarget={rightTarget}
+                onChangeLeftTarget={setLeftTarget}
+                onChangeRightTarget={setRightTarget}
+                onToggleLeftLock={toggleLeftLock}
+                onToggleRightLock={toggleRightLock}
+                onResetTargets={resetTargets}
+                onCompassAction={handleCompassAction}
+                compassNotice={compassNotice}
+                onClearNotice={clearCompassNotice}
+                onOpenAccrete={() => setAccretionOpen(true)}
+              />
+
+              {/* Subtle Layout Selector (The Dance vs Split) */}
+              <div className="flex items-center justify-end px-3 sm:px-5 max-w-4xl mx-auto">
+                <div
+                  role="group"
+                  aria-label="Workspace layout mode"
+                  className="inline-flex rounded-xl border border-slate-400/16 bg-slate-950/70 p-0.5"
+                >
                   <button
                     type="button"
-                    onClick={handleNewRandom}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b567] px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-[0_0_24px_-6px_rgba(229,181,103,0.65)] transition-colors hover:bg-[#eec57d] sm:text-sm"
+                    onClick={() => {
+                      setLayoutMode("dance");
+                      dispatchDrawer({ type: "close" });
+                    }}
+                    aria-pressed={isDanceMode}
+                    title="Immersive contemplation mode — concepts center stage, tools in peripheral drawers (L)"
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                      isDanceMode
+                        ? "bg-amber-300/15 text-amber-100"
+                        : "text-slate-400 hover:text-slate-200"
+                    )}
                   >
-                    <Shuffle className="h-3.5 w-3.5" />
-                    <span>Random</span>
+                    <Maximize2 className="h-3 w-3" />
+                    <span>The Dance</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLayoutMode("split");
+                      dispatchDrawer({ type: "close" });
+                    }}
+                    aria-pressed={!isDanceMode}
+                    title="Classic split workspace — keep panels visible beside the stage (L)"
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                      !isDanceMode
+                        ? "bg-amber-300/15 text-amber-100"
+                        : "text-slate-400 hover:text-slate-200"
+                    )}
+                  >
+                    <Columns2 className="h-3 w-3" />
+                    <span>Split</span>
                   </button>
                 </div>
-
-                {/* Right: Rapid Focus Mode + Contemplation/Split Layout Selector */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-400/16 bg-slate-950/60 px-2 py-1.5">
-                    <div className="flex items-center gap-1 pl-0.5 text-xs font-medium text-sky-200">
-                      <Compass className="h-3.5 w-3.5 text-sky-300" />
-                      <span className="hidden sm:inline">Focus</span>
-                    </div>
-                    <select
-                      value={focusDiscipline}
-                      onChange={(e) =>
-                        setFocusDiscipline(e.target.value as DisciplineId)
-                      }
-                      aria-label="Select discipline for Focus Mode"
-                      className="max-w-[165px] rounded-lg border border-slate-400/20 bg-slate-900 px-2 py-1 text-xs text-slate-100 focus:border-sky-400/60 focus:outline-none"
-                    >
-                      {SEED_DISCIPLINES.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.label}
-                        </option>
-                      ))}
-                    </select>
-                    <label
-                      className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-slate-400"
-                      title="Pair anchored discipline concept with a concept from another discipline"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={preferCrossDisciplinary}
-                        onChange={(e) =>
-                          setPreferCrossDisciplinary(e.target.checked)
-                        }
-                        className="h-3.5 w-3.5 accent-sky-400"
-                      />
-                      <span className="hidden xl:inline">Cross-discipline</span>
-                      <span className="xl:hidden">Cross</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleNewFocus()}
-                      className="rounded-lg border border-sky-400/40 bg-sky-400/15 px-2.5 py-1 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-400/25"
-                    >
-                      Go
-                    </button>
-                  </div>
-
-                  {/* Selectable Layout Toggle: The Dance (Immersive) vs Classic Split View */}
-                  <div
-                    role="group"
-                    aria-label="Workspace layout mode"
-                    className="inline-flex rounded-xl border border-slate-400/20 bg-slate-950/75 p-0.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLayoutMode("dance");
-                        dispatchDrawer({ type: "close" });
-                      }}
-                      aria-pressed={isDanceMode}
-                      title="Immersive contemplation mode — concepts center stage, tools in peripheral drawers (L)"
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                        isDanceMode
-                          ? "bg-amber-300/15 text-amber-100"
-                          : "text-slate-400 hover:text-slate-200"
-                      )}
-                    >
-                      <Maximize2 className="h-3 w-3" />
-                      <span>The Dance</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLayoutMode("split");
-                        dispatchDrawer({ type: "close" });
-                      }}
-                      aria-pressed={!isDanceMode}
-                      title="Classic split workspace — keep panels visible beside the stage (L)"
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                        !isDanceMode
-                          ? "bg-amber-300/15 text-amber-100"
-                          : "text-slate-400 hover:text-slate-200"
-                      )}
-                    >
-                      <Columns2 className="h-3 w-3" />
-                      <span>Split</span>
-                    </button>
-                  </div>
-                </div>
               </div>
-            </section>
+            </div>
 
             {/* LAYOUT A: Immersive Contemplation Mode ("The Dance") — D01-D09 */}
             {isDanceMode ? (
@@ -681,12 +766,17 @@ export default function Home() {
                         summary={activeActivitySummary}
                         sharedBuzz={sharedBuzz}
                         sharedUniverseName={activeUniverse?.name ?? null}
+                        badgeProgress={badgeProgress}
                         onOpenInvestigation={() =>
                           dispatchDrawer({ type: "open_left" })
                         }
                         onOpenEvaluation={() =>
                           dispatchDrawer({ type: "open_right" })
                         }
+                        onOpenPotentialConfirm={() =>
+                          setPotentialConfirm({ open: true, source: "button" })
+                        }
+                        onOpenPassport={() => setActiveTab("passport")}
                         onOpenActivityCenter={() => setActivityOpen(true)}
                       />
                     ) : undefined
@@ -815,6 +905,11 @@ export default function Home() {
                           summary={activeActivitySummary}
                           sharedBuzz={sharedBuzz}
                           sharedUniverseName={activeUniverse?.name ?? null}
+                          badgeProgress={badgeProgress}
+                          onOpenPotentialConfirm={() =>
+                            setPotentialConfirm({ open: true, source: "button" })
+                          }
+                          onOpenPassport={() => setActiveTab("passport")}
                           onOpenActivityCenter={() => setActivityOpen(true)}
                         />
                       ) : undefined
@@ -874,7 +969,7 @@ export default function Home() {
                   <aside className="rounded-2xl border border-slate-400/12 bg-slate-950/50 p-4 text-xs leading-relaxed text-slate-400">
                     <div className="flex items-center gap-1.5 font-semibold text-slate-300">
                       <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                      <span>Milestone 1: First Contact</span>
+                      <span>Milestone 1.1: The Art of Exploration</span>
                     </div>
                     <p className="mt-1.5 italic text-slate-300">
                       &ldquo;The technology should recede when the human being is
@@ -892,11 +987,11 @@ export default function Home() {
         )}
 
         {activeTab === "passport" && (
-          <PassportView onFocusDiscipline={(d) => handleNewFocus(d)} />
+          <PassportView onFocusDiscipline={(d) => handleFocusFromSubView(d)} />
         )}
 
         {activeTab === "bank" && (
-          <ConceptBankView onFocusDiscipline={(d) => handleNewFocus(d)} />
+          <ConceptBankView onFocusDiscipline={(d) => handleFocusFromSubView(d)} />
         )}
 
         {activeTab === "demo" && (
@@ -913,7 +1008,7 @@ export default function Home() {
             journey.
           </p>
           <p className="font-mono-meta text-[11px] text-slate-500">
-            Amalgamator M1 · First Contact ·{" "}
+            Amalgamator M1.1 · The Art of Exploration ·{" "}
             {activeUniverse
               ? `Shared Universe: ${activeUniverse.name}`
               : "Local Browser Universe"}
@@ -970,6 +1065,33 @@ export default function Home() {
       <KeyboardShortcutsModal
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      {/* Milestone 1.1 (E04): Lightweight Swipe-Up Potential Confirmation Modal */}
+      <PotentialQuickConfirmModal
+        open={potentialConfirm.open}
+        concepts={currentConcepts}
+        isPioneerEligible={
+          activeUniverse && sharedBuzz
+            ? !sharedBuzz.hasVerifiedPioneer
+            : (activeActivitySummary?.isPioneerEligibleLocal ?? true)
+        }
+        triggerSource={potentialConfirm.source}
+        onClose={() =>
+          setPotentialConfirm((prev) => ({ ...prev, open: false }))
+        }
+        onConfirmPotential={({ rationale, isExplicitPioneerProposal }) => {
+          handleSubmitEvaluation({
+            classification: "potentially_novel_meaningful",
+            rationale,
+            isExplicitPioneerProposal,
+          });
+          setPotentialConfirm((prev) => ({ ...prev, open: false }));
+        }}
+        onOpenFullBuzz={() => {
+          setPotentialConfirm((prev) => ({ ...prev, open: false }));
+          dispatchDrawer({ type: "open_right" });
+        }}
       />
 
       {/* Milestone 1 Modals: Auth, Independent Universes, Buzz Activity Center, Local History Migration */}

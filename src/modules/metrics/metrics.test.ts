@@ -200,6 +200,75 @@ describe("Derived participation metrics & persistence (M0 + M0.1 refinements)", 
     expect(
       metrics.latestClassificationBreakdown.potentially_novel_meaningful
     ).toBe(0);
+    // Order-independent revisit detected between encA (phys+mus) and encB (mus+phys)
+    expect(metrics.uniqueConfigurationsEncountered).toBe(1);
+    expect(metrics.revisitCount).toBe(1);
+    expect(metrics.revisitedConfigurationsCount).toBe(1);
+    expect(metrics.totalEncounters).toBe(2);
+  });
+
+  it("tracks revisits cleanly as a distinct intellectual activity and deduplicates page refreshes (E05)", () => {
+    const state = createEmptyUniverseState("2026-12-04T09:00:00.000Z");
+    const enc = createRootEncounter({
+      conceptIds: ["concept_phys_resonance", "concept_mus_counterpoint"],
+      mode: "random",
+      now: "2026-12-04T09:01:00.000Z",
+    });
+    state.amalgamations = [enc.amalgamation];
+    state.versions = [enc.version];
+
+    state.events = [
+      {
+        id: "evt_revisit_1",
+        universeId: state.universeId,
+        type: "encounter_revisited",
+        timestamp: "2026-12-04T09:05:00.000Z",
+        amalgamationId: enc.amalgamation.id,
+        versionId: enc.version.id,
+        metadata: {
+          canonicalConceptKey: enc.version.canonicalConceptKey,
+          visitKey: "visit_reopen_1",
+          source: "history_reopen",
+        },
+      },
+      {
+        id: "evt_revisit_1_dup_refresh",
+        universeId: state.universeId,
+        type: "encounter_revisited",
+        timestamp: "2026-12-04T09:05:01.000Z",
+        amalgamationId: enc.amalgamation.id,
+        versionId: enc.version.id,
+        metadata: {
+          canonicalConceptKey: enc.version.canonicalConceptKey,
+          visitKey: "visit_reopen_1",
+          source: "history_reopen",
+        },
+      },
+      {
+        id: "evt_revisit_2",
+        universeId: state.universeId,
+        type: "encounter_revisited",
+        timestamp: "2026-12-04T09:10:00.000Z",
+        amalgamationId: enc.amalgamation.id,
+        versionId: enc.version.id,
+        metadata: {
+          canonicalConceptKey: enc.version.canonicalConceptKey,
+          visitKey: "visit_reopen_2",
+          source: "history_reopen",
+        },
+      },
+    ];
+
+    const metrics = deriveParticipationMetrics(state);
+    expect(metrics.uniqueConfigurationsEncountered).toBe(1);
+    expect(metrics.revisitCount).toBe(2);
+    expect(metrics.revisitedConfigurationsCount).toBe(1);
+    expect(metrics.totalEncounters).toBe(3);
+    expect(metrics.revisitCountByCanonicalKey[enc.version.canonicalConceptKey]).toBe(2);
+    expect(metrics.lifetimeEvaluationCount).toBe(0);
+    expect(metrics.positionChanges).toBe(0);
+    expect(metrics.pioneerProposalsLocal).toBe(0);
+    expect(metrics.accretionContributions).toBe(0);
   });
 
   it("persists conception notes and round-trips through JSON export/import, including legacy M0 backups", () => {

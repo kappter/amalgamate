@@ -25,6 +25,9 @@ BEGIN
 END $$;
 
 CREATE SCHEMA IF NOT EXISTS auth;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+GRANT USAGE ON SCHEMA extensions TO anon, authenticated;
 CREATE TABLE IF NOT EXISTS auth.users (
   id uuid PRIMARY KEY,
   email text,
@@ -42,5 +45,6 @@ SQL
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030001_m1_core_schema.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030002_m1_rls_and_rpcs.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030003_m1_evidence_of_existence.sql"
+sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612040004_m1_1_exploration_badges_revisits.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/seed/seed_bank_v1.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/tests/rls_and_acceptance.sql"

@@ -27,9 +27,12 @@ export function AuthModal({ open, onClose, onOpenUniverses }: AuthModalProps) {
   const {
     supabaseConfigured,
     user,
+    hasActiveSession,
+    pendingEmailConfirmation,
     participationState,
     signInGuest,
     signUp,
+    resendConfirmation,
     signIn,
     upgradeGuest,
     requestPasswordReset,
@@ -76,7 +79,9 @@ export function AuthModal({ open, onClose, onOpenUniverses }: AuthModalProps) {
       const res = await signUp(email, password, displayName);
       if (res.emailConfirmationRequired) {
         setInfoMsg(
-          "Account created. Check your inbox to confirm your email address before signing in."
+          res.alreadyRegisteredHint
+            ? "If this email is not yet registered, a confirmation link has been sent. If you already created an account, please sign in or use password recovery."
+            : "Confirmation email sent. Your account is pending verification — open the link in your inbox, then sign in here to activate shared universes."
         );
       } else {
         toast.success("Registered account created and signed in.");
@@ -149,6 +154,27 @@ export function AuthModal({ open, onClose, onOpenUniverses }: AuthModalProps) {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    const targetEmail = pendingEmailConfirmation || email.trim();
+    if (!targetEmail) return;
+    resetMessages();
+    setSubmitting(true);
+    try {
+      await resendConfirmation(targetEmail);
+      setInfoMsg(
+        `A fresh confirmation link has been sent to ${targetEmail}. Check your inbox and spam folder, then sign in.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Could not resend confirmation email."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSignOut = async () => {
     resetMessages();
     setSubmitting(true);
@@ -208,29 +234,69 @@ export function AuthModal({ open, onClose, onOpenUniverses }: AuthModalProps) {
             <span
               className={cn(
                 "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                participationState === "registered"
+                hasActiveSession && participationState === "registered"
                   ? "border-emerald-400/40 bg-emerald-400/12 text-emerald-200"
-                  : participationState === "anonymous_authenticated"
+                  : hasActiveSession && participationState === "anonymous_authenticated"
                     ? "border-sky-400/40 bg-sky-400/12 text-sky-200"
-                    : "border-amber-300/30 bg-amber-300/10 text-amber-200"
+                    : pendingEmailConfirmation
+                      ? "border-amber-400/50 bg-amber-400/15 text-amber-100"
+                      : "border-amber-300/30 bg-amber-300/10 text-amber-200"
               )}
             >
-              {participationState === "registered"
+              {hasActiveSession && participationState === "registered"
                 ? "Registered Participant"
-                : participationState === "anonymous_authenticated"
+                : hasActiveSession && participationState === "anonymous_authenticated"
                   ? "Anonymous Authenticated Guest"
-                  : "Local Exploration (No Account)"}
+                  : pendingEmailConfirmation
+                    ? "Email Confirmation Pending (Not Signed In)"
+                    : "Local Exploration (No Account)"}
             </span>
           </div>
-          {user && (
+          {hasActiveSession && user ? (
             <p className="mt-1.5 text-slate-400">
               Signed in as{" "}
               <span className="font-medium text-slate-200">
                 {user.displayName}
               </span>
               {user.email ? ` (${user.email})` : " (temporary guest session)"}.
+              {user.pendingEmailChange
+                ? ` Verification pending for ${user.pendingEmailChange}.`
+                : ""}
             </p>
-          )}
+          ) : pendingEmailConfirmation ? (
+            <div className="mt-2 space-y-2 text-slate-300">
+              <p>
+                Confirmation pending for{" "}
+                <span className="font-medium text-amber-200">
+                  {pendingEmailConfirmation}
+                </span>
+                . You are currently exploring locally without an active shared
+                session. Confirm the link in your inbox, then sign in to create
+                or join shared universes.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleResendConfirmation}
+                  className="rounded-lg border border-amber-300/40 bg-amber-300/12 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-300/20 disabled:opacity-60"
+                >
+                  Resend confirmation email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView("signin");
+                    setEmail(pendingEmailConfirmation);
+                    resetMessages();
+                  }}
+                  className="rounded-lg border border-slate-400/25 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-300/40"
+                >
+                  Go to Sign In
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* Honest Unconfigured Notice when Supabase env vars are absent */}
@@ -266,7 +332,7 @@ export function AuthModal({ open, onClose, onOpenUniverses }: AuthModalProps) {
               or GitHub Pages Actions Secrets.
             </p>
           </div>
-        ) : user ? (
+        ) : hasActiveSession && user ? (
           <div className="mt-4 space-y-4">
             {/* Anonymous-to-Registered Upgrade Path */}
             {user.isAnonymous && (

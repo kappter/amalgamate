@@ -27,6 +27,16 @@ export interface AuthUserSummary {
   isAnonymous: boolean;
   participationState: ParticipationState;
   upgradedAt?: string | null;
+  emailConfirmed?: boolean;
+  pendingEmailChange?: string | null;
+}
+
+export interface SignUpResult {
+  user: AuthUserSummary | null;
+  sessionActive: boolean;
+  emailConfirmationRequired: boolean;
+  pendingEmail: string | null;
+  alreadyRegisteredHint: boolean;
 }
 
 export interface SharedUniverse {
@@ -63,6 +73,33 @@ export interface SharedEncounterReceipt {
   amalgamationVersionId: string;
   canonicalConceptKey: string;
   reusedExisting: boolean;
+  isRevisit?: boolean;
+  userRevisitCount?: number;
+}
+
+export interface SharedEarnedBadge {
+  badgeId: string;
+  name: string;
+  description: string;
+  threshold: number;
+  qualifyingCount: number;
+  awardedAt: string;
+}
+
+export interface UniversePassportSummary {
+  universeId: string;
+  totalEncounters: number;
+  uniqueConfigurationsEncountered: number;
+  revisitCount: number;
+  revisitedConfigurationsCount: number;
+  lifetimeEvaluations: number;
+  distinctConfigurationsEvaluated: number;
+  positionChanges: number;
+  reasonedPositionChanges: number;
+  verifiedPioneerCount: number;
+  accretionContributions: number;
+  evidenceSubmissions: number;
+  earnedBadges: SharedEarnedBadge[];
 }
 
 export interface SharedEvaluationReceipt {

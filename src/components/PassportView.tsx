@@ -1,15 +1,22 @@
 import React from "react";
 import {
+  Award,
   BookOpen,
   Compass,
   GitBranch,
+  Globe2,
   Layers,
+  Orbit,
   RefreshCw,
+  RotateCw,
   Scale,
   Sparkles,
+  Telescope,
   UserCheck,
 } from "lucide-react";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
+import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
+import { evaluateParticipationBadges } from "@/modules/badges";
 import { EVALUATION_CLASSIFICATIONS } from "@/modules/evaluations";
 import type { DisciplineId } from "@/modules/types";
 
@@ -17,33 +24,77 @@ interface PassportViewProps {
   onFocusDiscipline: (discipline: DisciplineId) => void;
 }
 
+function renderBadgeEmblem(
+  emblem: "spark" | "compass" | "orbit" | "telescope" | "constellation",
+  className: string
+) {
+  switch (emblem) {
+    case "spark":
+      return <Sparkles className={className} />;
+    case "compass":
+      return <Compass className={className} />;
+    case "orbit":
+      return <Orbit className={className} />;
+    case "telescope":
+      return <Telescope className={className} />;
+    case "constellation":
+      return <Award className={className} />;
+  }
+}
+
 export function PassportView({ onFocusDiscipline }: PassportViewProps) {
-  const { metrics, state } = useAmalgamator();
+  const { metrics, badgeProgress, state } = useAmalgamator();
+  const { activeUniverse, universePassport } = useAuthUniverse();
 
   const totalLatestEvaluated = Object.values(
     metrics.latestClassificationBreakdown
   ).reduce((sum, n) => sum + n, 0);
 
+  const sharedBadgeProgress = React.useMemo(() => {
+    if (!universePassport) return null;
+    const timestamps: Record<string, string> = {};
+    for (const b of universePassport.earnedBadges) {
+      timestamps[b.badgeId] = b.awardedAt;
+    }
+    return evaluateParticipationBadges(
+      universePassport.distinctConfigurationsEvaluated,
+      { awardedTimestampsByBadgeId: timestamps }
+    );
+  }, [universePassport]);
+
+  const activeBadgeProgress =
+    activeUniverse && sharedBadgeProgress ? sharedBadgeProgress : badgeProgress;
+  const isShowingSharedBadges = Boolean(activeUniverse && sharedBadgeProgress);
+
   const counterCards = [
     {
-      label: "Lifetime Evaluations",
-      value: metrics.lifetimeEvaluationCount,
-      detail: "All recorded positions across encounters and revisions",
-      icon: Scale,
-      accent: "#e5b567",
+      label: "Total Encounters",
+      value: metrics.totalEncounters,
+      detail: `${metrics.uniqueConfigurationsEncountered} unique canonical ${metrics.uniqueConfigurationsEncountered === 1 ? "configuration" : "configurations"} encountered`,
+      icon: Compass,
+      accent: "#60a5fa",
     },
     {
-      label: "Distinct Amalgamations Evaluated",
-      value: metrics.distinctAmalgamationsEvaluated,
-      detail: `${metrics.distinctConfigurationsEvaluated} unique canonical ${metrics.distinctConfigurationsEvaluated === 1 ? "configuration" : "configurations"} (${metrics.distinctVersionsEvaluated} evaluated ${metrics.distinctVersionsEvaluated === 1 ? "version" : "versions"})`,
-      icon: Layers,
+      label: "Revisits",
+      value: metrics.revisitCount,
+      detail:
+        metrics.revisitedConfigurationsCount > 0
+          ? `Returned across ${metrics.revisitedConfigurationsCount} distinct ${metrics.revisitedConfigurationsCount === 1 ? "configuration" : "configurations"} (order-independent)`
+          : "Returning to an already-encountered pair is tracked separately from evaluations",
+      icon: RotateCw,
       accent: "#38bdf8",
+    },
+    {
+      label: "Distinct Configurations Evaluated",
+      value: metrics.distinctConfigurationsEvaluated,
+      detail: `${metrics.lifetimeEvaluationCount} raw ${metrics.lifetimeEvaluationCount === 1 ? "evaluation" : "evaluations"} across ${metrics.distinctVersionsEvaluated} evaluated ${metrics.distinctVersionsEvaluated === 1 ? "version" : "versions"}`,
+      icon: Layers,
+      accent: "#e5b567",
     },
     {
       label: "Pioneer Proposals (Local)",
       value: metrics.pioneerProposalsLocal,
-      detail:
-        `Explicit first-recorded novel proposals in your local universe · ${metrics.conceptionNotesCount} conception ${metrics.conceptionNotesCount === 1 ? "note" : "notes"}`,
+      detail: `Explicit first-recorded novel proposals in your local universe · ${metrics.conceptionNotesCount} conception ${metrics.conceptionNotesCount === 1 ? "note" : "notes"}`,
       icon: Sparkles,
       accent: "#fbbf24",
     },
@@ -68,6 +119,13 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
       icon: BookOpen,
       accent: "#34d399",
     },
+    {
+      label: "Lifetime Evaluations (Raw)",
+      value: metrics.lifetimeEvaluationCount,
+      detail: `${metrics.distinctAmalgamationsEvaluated} distinct encounter ${metrics.distinctAmalgamationsEvaluated === 1 ? "lineage" : "lineages"} evaluated`,
+      icon: Scale,
+      accent: "#f472b6",
+    },
   ];
 
   return (
@@ -79,17 +137,19 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
             <div className="flex items-center gap-2">
               <UserCheck className="h-4 w-4 text-amber-300" />
               <span className="font-mono-meta text-xs font-semibold tracking-wider text-amber-200 uppercase">
-                Local Intellectual Passport · {state.universeName}
+                Intellectual Passport ·{" "}
+                {activeUniverse ? activeUniverse.name : state.universeName}
               </span>
             </div>
             <h1 className="font-display mt-1 text-2xl font-medium text-slate-50 sm:text-3xl">
               Your Inquiry Trajectory
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              This passport derives factual participation counters directly from
-              your local event history. It intentionally omits any universal
-              reputation score or ranking—depth in a single discipline and
-              wandering across ten are equally valuable.
+              This passport derives factual participation counters and milestone
+              badges directly from genuine activity. It intentionally omits any
+              universal reputation score, majority-agreement reward, or
+              intelligence ranking—skepticism, revisiting, and lateral leaps are
+              equally valuable.
             </p>
           </div>
           <div className="rounded-xl border border-slate-400/16 bg-slate-950/60 px-3.5 py-2.5 text-right">
@@ -97,7 +157,7 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
               Universe Identifier
             </div>
             <div className="font-mono-meta mt-0.5 text-xs text-slate-200">
-              {state.universeId}
+              {activeUniverse ? activeUniverse.id : state.universeId}
             </div>
             <div className="font-mono-meta mt-1 text-[10px] text-slate-500">
               Schema v{state.schemaVersion} · Seed Bank v{metrics.seedBankVersion}
@@ -105,8 +165,217 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
           </div>
         </div>
 
-        {/* Six Derived Counters */}
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Shared Universe Server-Derived Summary (when authenticated in a shared universe) */}
+        {activeUniverse && universePassport && (
+          <div className="mt-5 rounded-xl border border-sky-400/30 bg-sky-500/[0.08] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-sky-200">
+                <Globe2 className="h-4 w-4 text-sky-300" />
+                <span>Shared Universe Ledger: {activeUniverse.name}</span>
+              </div>
+              <span className="font-mono-meta text-[11px] text-sky-200/80">
+                Server-derived · RLS isolated
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-lg bg-slate-950/60 px-3 py-2 border border-slate-800">
+                <div className="text-slate-400 text-[11px]">Shared Encounters</div>
+                <div className="font-mono-meta text-lg font-semibold text-slate-100">
+                  {universePassport.totalEncounters}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {universePassport.uniqueConfigurationsEncountered} unique
+                </div>
+              </div>
+              <div className="rounded-lg bg-slate-950/60 px-3 py-2 border border-slate-800">
+                <div className="text-slate-400 text-[11px]">Shared Revisits</div>
+                <div className="font-mono-meta text-lg font-semibold text-sky-200">
+                  {universePassport.revisitCount}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  canonical returns
+                </div>
+              </div>
+              <div className="rounded-lg bg-slate-950/60 px-3 py-2 border border-slate-800">
+                <div className="text-slate-400 text-[11px]">Distinct Evaluated</div>
+                <div className="font-mono-meta text-lg font-semibold text-amber-200">
+                  {universePassport.distinctConfigurationsEvaluated}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {universePassport.lifetimeEvaluations} raw judgments
+                </div>
+              </div>
+              <div className="rounded-lg bg-slate-950/60 px-3 py-2 border border-slate-800">
+                <div className="text-slate-400 text-[11px]">Verified Pioneers</div>
+                <div className="font-mono-meta text-lg font-semibold text-emerald-200">
+                  {universePassport.verifiedPioneerCount}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {universePassport.positionChanges} revisions ·{" "}
+                  {universePassport.accretionContributions} accretions
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Participation Badges Progression (E03) */}
+        <div
+          data-testid="participation-badges-section"
+          className="mt-6 rounded-2xl border border-amber-400/20 bg-slate-950/65 p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-amber-300" />
+                <h2 className="font-display text-lg font-medium text-slate-50">
+                  Participation Badges
+                </h2>
+                <span className="font-mono-meta rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300">
+                  {isShowingSharedBadges ? "Shared Universe" : "Local Universe"}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Earned strictly from distinct conceptual configurations
+                evaluated independently. Repeated votes on the same pair never
+                inflate progress, and badges never measure intelligence, mastery,
+                or agreement with others.
+              </p>
+            </div>
+            <div className="text-right">
+              <div className="font-mono-meta text-sm font-semibold text-amber-200">
+                {activeBadgeProgress.earnedBadges.length} /{" "}
+                {activeBadgeProgress.badges.length} earned
+              </div>
+              <div className="font-mono-meta text-[11px] text-slate-400">
+                {activeBadgeProgress.qualifyingDistinctConfigurations} distinct{" "}
+                {activeBadgeProgress.qualifyingDistinctConfigurations === 1
+                  ? "configuration"
+                  : "configurations"}
+              </div>
+            </div>
+          </div>
+
+          {/* Inviting Opening-Ten Arc Progress Banner */}
+          {activeBadgeProgress.nextBadge && (
+            <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[0.05] px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-amber-100 font-medium">
+                  {activeBadgeProgress.isOpeningTenArc
+                    ? `Opening Constellation: ${activeBadgeProgress.qualifyingDistinctConfigurations} / ${activeBadgeProgress.nextBadge.definition.threshold} toward ${activeBadgeProgress.nextBadge.definition.name}`
+                    : `Next Milestone: ${activeBadgeProgress.nextBadge.definition.name} (${activeBadgeProgress.qualifyingDistinctConfigurations.toLocaleString()} / ${activeBadgeProgress.nextBadge.definition.threshold.toLocaleString()})`}
+                </span>
+                <span className="font-mono-meta text-[11px] text-amber-200/80">
+                  {activeBadgeProgress.nextBadge.remaining.toLocaleString()}{" "}
+                  {activeBadgeProgress.nextBadge.remaining === 1
+                    ? "distinct configuration"
+                    : "distinct configurations"}{" "}
+                  remaining
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800/90">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${Math.max(
+                      activeBadgeProgress.qualifyingDistinctConfigurations > 0
+                        ? 4
+                        : 0,
+                      Math.round(
+                        activeBadgeProgress.nextBadge.progressRatio * 100
+                      )
+                    )}%`,
+                    backgroundColor:
+                      activeBadgeProgress.nextBadge.definition.accentHex,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Five Configurable Milestone Badges */}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {activeBadgeProgress.badges.map((entry) => {
+              const { definition, earned, progressRatio, awardedAt } = entry;
+              const pct = Math.round(progressRatio * 100);
+              return (
+                <div
+                  key={definition.id}
+                  data-testid={`badge-${definition.id}`}
+                  data-earned={earned ? "true" : "false"}
+                  className={`rounded-xl border p-3.5 transition-all ${
+                    earned
+                      ? "border-amber-300/40 bg-slate-900/90 shadow-[0_0_24px_-10px_rgba(229,181,103,0.45)]"
+                      : "border-slate-800/90 bg-slate-950/60 opacity-80"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+                      style={{
+                        borderColor: earned
+                          ? `${definition.accentHex}70`
+                          : "rgba(148,163,184,0.2)",
+                        backgroundColor: earned
+                          ? `${definition.accentHex}1c`
+                          : "rgba(15,23,42,0.7)",
+                        color: earned ? definition.accentHex : "#64748b",
+                      }}
+                    >
+                      {renderBadgeEmblem(definition.emblem, "h-4 w-4")}
+                    </span>
+                    <span
+                      className={`font-mono-meta rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        earned
+                          ? "bg-emerald-400/15 text-emerald-200 border border-emerald-400/30"
+                          : "bg-slate-900 text-slate-400 border border-slate-800"
+                      }`}
+                    >
+                      {earned ? "Earned" : `${definition.threshold.toLocaleString()}`}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 text-sm font-semibold text-slate-100">
+                    {definition.name}
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                    {definition.tagline}
+                  </p>
+                  <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: earned
+                          ? definition.accentHex
+                          : "#475569",
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between font-mono-meta text-[10px] text-slate-500">
+                    <span>
+                      {Math.min(
+                        activeBadgeProgress.qualifyingDistinctConfigurations,
+                        definition.threshold
+                      ).toLocaleString()}{" "}
+                      / {definition.threshold.toLocaleString()}
+                    </span>
+                    {awardedAt && (
+                      <span>
+                        {new Date(awardedAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Distinct Derived Counters (E05 clearly separates Encounters, Revisits, Evaluations, Revisions, Pioneers, Accretions) */}
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {counterCards.map((card) => {
             const Icon = card.icon;
             return (
@@ -177,10 +446,10 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
                       <button
                         type="button"
                         onClick={() => onFocusDiscipline(row.discipline)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-400/20 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 transition-colors hover:border-amber-300/45 hover:text-amber-200"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-400/20 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 transition-colors hover:border-amber-300/45 hover:text-amber-200 cursor-pointer"
                       >
                         <Compass className="h-3 w-3" />
-                        Focus
+                        Target
                       </button>
                     </div>
                   </div>

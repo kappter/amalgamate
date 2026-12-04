@@ -1,13 +1,17 @@
 import React from "react";
 import {
+  ArrowUp,
+  Award,
   BookMarked,
   GitBranch,
   Globe2,
+  RotateCw,
   Scale,
   Sparkles,
   User,
   Users,
 } from "lucide-react";
+import type { ParticipationBadgeProgress } from "@/modules/badges";
 import type { SharedBuzzSummary } from "@/modules/supabase/types";
 import type { CanonicalActivitySummary } from "@/modules/types";
 
@@ -15,8 +19,11 @@ interface ActivityStripProps {
   summary: CanonicalActivitySummary;
   sharedBuzz?: SharedBuzzSummary | null;
   sharedUniverseName?: string | null;
+  badgeProgress?: ParticipationBadgeProgress;
   onOpenInvestigation?: () => void;
   onOpenEvaluation?: () => void;
+  onOpenPotentialConfirm?: () => void;
+  onOpenPassport?: () => void;
   onOpenActivityCenter?: () => void;
 }
 
@@ -44,8 +51,11 @@ export function ActivityStrip({
   summary,
   sharedBuzz,
   sharedUniverseName,
+  badgeProgress,
   onOpenInvestigation,
   onOpenEvaluation,
+  onOpenPotentialConfirm,
+  onOpenPassport,
   onOpenActivityCenter,
 }: ActivityStripProps) {
   const isShared = Boolean(sharedUniverseName && sharedBuzz);
@@ -139,10 +149,54 @@ export function ActivityStrip({
             <span>versions</span>
           </button>
         )}
+
+        {/* Canonical Revisits (E05) */}
+        {summary.revisitCount > 0 && (
+          <span
+            title="Canonical revisits recorded for this concept configuration (independent of constituent ordering)"
+            className="inline-flex items-center gap-1 text-sky-300/90"
+          >
+            <RotateCw className="h-3 w-3" />
+            <span className="font-mono-meta">{summary.revisitCount}</span>
+            <span>{summary.revisitCount === 1 ? "revisit" : "revisits"}</span>
+          </span>
+        )}
+
+        {/* Accessible desktop/keyboard equivalent of Swipe-Up Potential (E04) */}
+        {onOpenPotentialConfirm && (
+          <button
+            type="button"
+            onClick={onOpenPotentialConfirm}
+            data-testid="quick-potential-btn"
+            title="Mark as Potential (opens confirmation — equivalent to Swipe Up or shortcut P)"
+            className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-400/20 transition-colors cursor-pointer"
+          >
+            <ArrowUp className="h-3 w-3" />
+            <span>Potential</span>
+          </button>
+        )}
       </div>
 
       {/* Right: Honest Pioneer & Universe Scope */}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Subtle inviting opening-10 progress pill (E03) */}
+        {badgeProgress?.isOpeningTenArc && badgeProgress.nextBadge && (
+          <button
+            type="button"
+            onClick={onOpenPassport}
+            title="View your Intellectual Passport & Participation Badges"
+            className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/[0.07] px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-400/15 transition-colors cursor-pointer"
+          >
+            <Award className="h-3 w-3 text-emerald-300" />
+            <span className="font-mono-meta">
+              {badgeProgress.qualifyingDistinctConfigurations}/
+              {badgeProgress.nextBadge.definition.threshold}
+            </span>
+            <span className="hidden sm:inline">
+              {badgeProgress.nextBadge.definition.name}
+            </span>
+          </button>
+        )}
         {isShared ? (
           sharedBuzz!.hasVerifiedPioneer ? (
             <span

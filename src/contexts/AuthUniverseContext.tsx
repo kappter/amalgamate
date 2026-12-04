@@ -15,6 +15,7 @@ import {
   createPrivateUniverse,
   createUniverseInvitation,
   getCanonicalBuzzSummary,
+  getMyUniversePassportSummary,
   getSharedAmalgamationEvidence,
   importLocalHistoryToUniverse,
   listMyUniverses,
@@ -23,6 +24,7 @@ import {
   markActivityEventsRead,
   recordSharedEncounter,
   reportSharedEvidence,
+  resendSignupConfirmation,
   restoreSession,
   saveSharedPrivateNote,
   sendPasswordRecovery,
@@ -47,7 +49,9 @@ import {
   type SharedEvidenceCollection,
   type SharedLineageVersionItem,
   type SharedUniverse,
+  type SignUpResult,
   type UniverseInvitationResult,
+  type UniversePassportSummary,
 } from "@/modules/supabase/types";
 import type {
   EncounterMode,
@@ -70,6 +74,10 @@ interface AuthUniverseContextValue {
   supabaseConfigured: boolean;
   authLoading: boolean;
   user: AuthUserSummary | null;
+  /** True strictly when a valid Supabase auth session (access token) is active */
+  hasActiveSession: boolean;
+  /** Non-null after email/password signup when email confirmation is still pending */
+  pendingEmailConfirmation: string | null;
   participationState: ParticipationState;
   universes: SharedUniverse[];
   activeSpace: "local" | string;
@@ -82,13 +90,15 @@ interface AuthUniverseContextValue {
   unreadActivityCount: number;
   sharedLineage: SharedLineageVersionItem[];
   activeSharedPointer: ActiveSharedPointer | null;
+  universePassport: UniversePassportSummary | null;
   // Auth operations
   signInGuest: (displayName?: string) => Promise<AuthUserSummary>;
   signUp: (
     email: string,
     password: string,
     displayName?: string
-  ) => Promise<{ user: AuthUserSummary | null; emailConfirmationRequired: boolean }>;
+  ) => Promise<SignUpResult>;
+  resendConfirmation: (email: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<AuthUserSummary>;
   upgradeGuest: (
     email: string,
@@ -117,6 +127,7 @@ interface AuthUniverseContextValue {
     conceptIds: string[];
     mode: EncounterMode;
     focusDisciplineId?: string | null;
+    clientVisitKey?: string | null;
   }) => Promise<void>;
   syncEvaluationToActiveUniverse: (input: {
     conceptIds: string[];
@@ -150,6 +161,7 @@ interface AuthUniverseContextValue {
   }) => Promise<void>;
   refreshBuzzForConcepts: (conceptIds: readonly string[]) => Promise<void>;
   refreshActivityAndLineage: () => Promise<void>;
+  refreshUniversePassport: () => Promise<void>;
   markEventsRead: (eventIds: string[]) => Promise<void>;
   markAllActivityRead: () => Promise<void>;
   migrateLocalHistory: (
@@ -186,6 +198,9 @@ export function AuthUniverseProvider({
   const supabaseConfigured = useMemo(() => isSupabaseConfigured(), []);
   const [authLoading, setAuthLoading] = useState(supabaseConfigured);
   const [user, setUser] = useState<AuthUserSummary | null>(null);
+  const [pendingEmailConfirmation, setPendingEmailConfirmation] = useState<
+    string | null
+  >(null);
   const [universes, setUniverses] = useState<SharedUniverse[]>([]);
   const [activeSpace, setActiveSpace] = useState<"local" | string>(() => {
     if (typeof window === "undefined") return "local";
@@ -213,18 +228,21 @@ export function AuthUniverseProvider({
   );
   const [activeSharedPointer, setActiveSharedPointer] =
     useState<ActiveSharedPointer | null>(null);
+  const [universePassport, setUniversePassport] =
+    useState<UniversePassportSummary | null>(null);
 
   const versionCacheRef = useRef<Map<string, ActiveSharedPointer>>(new Map());
+  const hasActiveSession = Boolean(supabaseConfigured && user);
 
   const activeUniverse = useMemo(() => {
-    if (activeSpace === "local") return null;
+    if (!hasActiveSession || activeSpace === "local") return null;
     return universes.find((u) => u.id === activeSpace) ?? null;
-  }, [activeSpace, universes]);
+  }, [hasActiveSession, activeSpace, universes]);
 
   const participationState: ParticipationState = useMemo(() => {
-    if (!user) return "local_only";
+    if (!hasActiveSession || !user) return "local_only";
     return user.participationState;
-  }, [user]);
+  }, [hasActiveSession, user]);
 
   const clearPendingInviteToken = useCallback(() => {
     setPendingInviteToken(null);
@@ -253,14 +271,14 @@ export function AuthUniverseProvider({
   }, []);
 
   const refreshUniverses = useCallback(async () => {
-    if (!supabaseConfigured) return [];
+    if (!supabaseConfigured || !hasActiveSession) return [];
     const list = await listMyUniverses();
     setUniverses(list);
     if (activeSpace !== "local" && !list.some((u) => u.id === activeSpace)) {
       selectSpace("local");
     }
     return list;
-  }, [supabaseConfigured, activeSpace, selectSpace]);
+  }, [supabaseConfigured, hasActiveSession, activeSpace, selectSpace]);
 
   // Initial session restoration + live auth subscription
   useEffect(() => {
@@ -283,12 +301,16 @@ export function AuthUniverseProvider({
 
     const unsub = subscribeAuthChanges((nextUser) => {
       setUser(nextUser);
+      if (nextUser) {
+        setPendingEmailConfirmation(null);
+      }
       if (!nextUser) {
         setUniverses([]);
         setActivityEvents([]);
         setSharedLineage([]);
         setSharedBuzz(null);
         setSharedEvidence(null);
+        setUniversePassport(null);
         selectSpace("local");
       }
     });
@@ -311,18 +333,32 @@ export function AuthUniverseProvider({
   }, [user?.id, supabaseConfigured]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshActivityAndLineage = useCallback(async () => {
-    if (!user || !activeUniverse) {
+    if (!hasActiveSession || !user || !activeUniverse) {
       setActivityEvents([]);
       setSharedLineage([]);
+      setUniversePassport(null);
       return;
     }
-    const [events, lineage] = await Promise.all([
+    const [events, lineage, passport] = await Promise.all([
       listUniverseActivity(activeUniverse.id, user.id),
       listSharedLineageVersions(activeUniverse.id),
+      getMyUniversePassportSummary(activeUniverse.id).catch(() => null),
     ]);
     setActivityEvents(events);
     setSharedLineage(lineage);
-  }, [user, activeUniverse]);
+    setUniversePassport(passport);
+  }, [hasActiveSession, user, activeUniverse]);
+
+  const refreshUniversePassport = useCallback(async () => {
+    if (!hasActiveSession || !user || !activeUniverse) {
+      setUniversePassport(null);
+      return;
+    }
+    const passport = await getMyUniversePassportSummary(
+      activeUniverse.id
+    ).catch(() => null);
+    setUniversePassport(passport);
+  }, [hasActiveSession, user, activeUniverse]);
 
   // Refresh activity center & shared lineage when switching into a shared universe
   useEffect(() => {
@@ -348,21 +384,36 @@ export function AuthUniverseProvider({
   const signInGuest = useCallback(async (displayName?: string) => {
     const u = await signInAnonymously(displayName);
     setUser(u);
+    setPendingEmailConfirmation(null);
     return u;
   }, []);
 
   const signUp = useCallback(
     async (email: string, password: string, displayName?: string) => {
       const res = await signUpRegistered(email, password, displayName);
-      if (res.user) setUser(res.user);
+      if (res.sessionActive && res.user) {
+        setUser(res.user);
+        setPendingEmailConfirmation(null);
+      } else {
+        // Never mark participant as signed-in Registered while email confirmation is pending
+        setUser(null);
+        setPendingEmailConfirmation(
+          res.pendingEmail ?? email.trim().toLowerCase()
+        );
+      }
       return res;
     },
     []
   );
 
+  const resendConfirmation = useCallback(async (email: string) => {
+    await resendSignupConfirmation(email);
+  }, []);
+
   const signIn = useCallback(async (email: string, password: string) => {
     const u = await signInRegistered(email, password);
     setUser(u);
+    setPendingEmailConfirmation(null);
     return u;
   }, []);
 
@@ -382,23 +433,30 @@ export function AuthUniverseProvider({
   const signOut = useCallback(async () => {
     await signOutAccount();
     setUser(null);
+    setPendingEmailConfirmation(null);
     setUniverses([]);
     setActivityEvents([]);
     setSharedLineage([]);
     setSharedBuzz(null);
     setSharedEvidence(null);
+    setUniversePassport(null);
     selectSpace("local");
   }, [selectSpace]);
 
   // Universe wrappers
   const createUniverse = useCallback(
     async (input: { name: string; description?: string }) => {
+      if (!hasActiveSession || !user) {
+        throw new Error(
+          "Please sign in with an active session (and confirm your email if pending) before creating a shared universe."
+        );
+      }
       const created = await createPrivateUniverse(input);
       setUniverses((prev) => [created, ...prev.filter((u) => u.id !== created.id)]);
       selectSpace(created.id);
       return created;
     },
-    [selectSpace]
+    [hasActiveSession, user, selectSpace]
   );
 
   const createInvitation = useCallback(
@@ -409,13 +467,23 @@ export function AuthUniverseProvider({
       expiresInHours?: number;
       label?: string;
     }) => {
+      if (!hasActiveSession || !user) {
+        throw new Error(
+          "An active authenticated session is required to create universe invitations."
+        );
+      }
       return createUniverseInvitation(input);
     },
-    []
+    [hasActiveSession, user]
   );
 
   const joinByToken = useCallback(
     async (tokenOrUrl: string) => {
+      if (!hasActiveSession || !user) {
+        throw new Error(
+          "Please sign in or start an authenticated guest session before joining a shared universe."
+        );
+      }
       const token = extractInviteTokenFromInput(tokenOrUrl);
       if (!token) throw new Error("Please enter a valid invitation code or link.");
       const res = await acceptUniverseInvitation(token);
@@ -424,7 +492,7 @@ export function AuthUniverseProvider({
       selectSpace(res.universeId);
       return res;
     },
-    [clearPendingInviteToken, refreshUniverses, selectSpace]
+    [hasActiveSession, user, clearPendingInviteToken, refreshUniverses, selectSpace]
   );
 
   // Shared Buzz + Sync helpers
@@ -450,13 +518,14 @@ export function AuthUniverseProvider({
     async (
       conceptIds: string[],
       mode: EncounterMode = "random",
-      focusDisciplineId?: string | null
+      focusDisciplineId?: string | null,
+      clientVisitKey?: string | null
     ): Promise<ActiveSharedPointer | null> => {
-      if (!user || !activeUniverse || conceptIds.length < 2) return null;
+      if (!hasActiveSession || !user || !activeUniverse || conceptIds.length < 2) return null;
       const key = computeSharedCanonicalKey(conceptIds);
       const cacheKey = `${activeUniverse.id}::${key}`;
       const cached = versionCacheRef.current.get(cacheKey);
-      if (cached) {
+      if (cached && !clientVisitKey) {
         setActiveSharedPointer(cached);
         return cached;
       }
@@ -465,6 +534,7 @@ export function AuthUniverseProvider({
         conceptStableKeys: conceptIds,
         mode,
         focusDisciplineId,
+        clientVisitKey,
       });
       const pointer: ActiveSharedPointer = {
         amalgamationId: receipt.amalgamationId,
@@ -475,7 +545,7 @@ export function AuthUniverseProvider({
       setActiveSharedPointer(pointer);
       return pointer;
     },
-    [user, activeUniverse]
+    [hasActiveSession, user, activeUniverse]
   );
 
   const syncEncounterToActiveUniverse = useCallback(
@@ -483,16 +553,18 @@ export function AuthUniverseProvider({
       conceptIds: string[];
       mode: EncounterMode;
       focusDisciplineId?: string | null;
+      clientVisitKey?: string | null;
     }) => {
-      if (!user || !activeUniverse) return;
+      if (!hasActiveSession || !user || !activeUniverse) return;
       await ensureSharedEncounterPointer(
         input.conceptIds,
         input.mode,
-        input.focusDisciplineId
+        input.focusDisciplineId,
+        input.clientVisitKey
       );
       await refreshBuzzForConcepts(input.conceptIds);
     },
-    [user, activeUniverse, ensureSharedEncounterPointer, refreshBuzzForConcepts]
+    [hasActiveSession, user, activeUniverse, ensureSharedEncounterPointer, refreshBuzzForConcepts]
   );
 
   const syncEvaluationToActiveUniverse = useCallback(
@@ -685,6 +757,8 @@ export function AuthUniverseProvider({
     supabaseConfigured,
     authLoading,
     user,
+    hasActiveSession,
+    pendingEmailConfirmation,
     participationState,
     universes,
     activeSpace,
@@ -697,8 +771,10 @@ export function AuthUniverseProvider({
     unreadActivityCount,
     sharedLineage,
     activeSharedPointer,
+    universePassport,
     signInGuest,
     signUp,
+    resendConfirmation,
     signIn,
     upgradeGuest,
     requestPasswordReset,
@@ -716,6 +792,7 @@ export function AuthUniverseProvider({
     syncPrivateNoteToActiveUniverse,
     refreshBuzzForConcepts,
     refreshActivityAndLineage,
+    refreshUniversePassport,
     markEventsRead,
     markAllActivityRead,
     migrateLocalHistory,

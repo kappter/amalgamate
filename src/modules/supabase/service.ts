@@ -25,7 +25,9 @@ import type {
   SharedExistenceEvidence,
   SharedLineageVersionItem,
   SharedUniverse,
+  SignUpResult,
   UniverseInvitationResult,
+  UniversePassportSummary,
   UniverseRole,
 } from "./types";
 
@@ -60,7 +62,68 @@ export function mapSupabaseUser(user: User | null): AuthUserSummary | null {
     displayName,
     isAnonymous,
     participationState: isAnonymous ? "anonymous_authenticated" : "registered",
+    emailConfirmed: Boolean(user.email_confirmed_at),
+    pendingEmailChange:
+      typeof user.new_email === "string" && user.new_email.trim().length > 0
+        ? user.new_email.trim()
+        : null,
   };
+}
+
+/**
+ * Pure interpreter for Supabase signUp() responses.
+ *
+ * Enforces Milestone 1.1 Stabilization invariant (Workstream A):
+ * A participant is NEVER marked as a signed-in "Registered Participant" when
+ * Supabase returns `session: null` (email confirmation pending). Shared-universe
+ * actions strictly require an active session access token.
+ */
+export function deriveSignUpOutcome(
+  data: {
+    user: User | null;
+    session: { access_token?: string | null; user?: User | null } | null;
+  },
+  submittedEmail: string
+): SignUpResult {
+  const cleanEmail = submittedEmail.trim().toLowerCase();
+  const sessionActive = Boolean(
+    data.session?.access_token && (data.session.user ?? data.user)
+  );
+  const alreadyRegisteredHint = Boolean(
+    !sessionActive &&
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+  );
+
+  if (sessionActive) {
+    return {
+      user: mapSupabaseUser(data.session?.user ?? data.user),
+      sessionActive: true,
+      emailConfirmationRequired: false,
+      pendingEmail: null,
+      alreadyRegisteredHint: false,
+    };
+  }
+
+  return {
+    user: null,
+    sessionActive: false,
+    emailConfirmationRequired: true,
+    pendingEmail: cleanEmail || data.user?.email || null,
+    alreadyRegisteredHint,
+  };
+}
+
+async function requireAuthenticatedSession() {
+  const client = requireClient();
+  const { data, error } = await client.auth.getSession();
+  if (error || !data.session?.access_token || !data.session.user) {
+    throw new Error(
+      "An active authenticated session is required for shared universes. If you recently registered, please confirm your email address and sign in first."
+    );
+  }
+  return { client, session: data.session };
 }
 
 // ============================================================================
@@ -74,7 +137,10 @@ export async function restoreSession(): Promise<AuthUserSummary | null> {
   if (error) {
     throw new Error(error.message);
   }
-  return mapSupabaseUser(data.session?.user ?? null);
+  if (!data.session?.access_token || !data.session.user) {
+    return null;
+  }
+  return mapSupabaseUser(data.session.user);
 }
 
 export function subscribeAuthChanges(
@@ -85,7 +151,11 @@ export function subscribeAuthChanges(
   const {
     data: { subscription },
   } = client.auth.onAuthStateChange((_event, session) => {
-    callback(mapSupabaseUser(session?.user ?? null));
+    if (!session?.access_token || !session.user) {
+      callback(null);
+      return;
+    }
+    callback(mapSupabaseUser(session.user));
   });
   return () => subscription.unsubscribe();
 }
@@ -113,7 +183,7 @@ export async function signUpRegistered(
   email: string,
   password: string,
   displayName?: string
-): Promise<{ user: AuthUserSummary | null; emailConfirmationRequired: boolean }> {
+): Promise<SignUpResult> {
   const client = requireClient();
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = displayName?.trim() || cleanEmail.split("@")[0];
@@ -129,10 +199,28 @@ export async function signUpRegistered(
   if (error) {
     throw new Error(error.message);
   }
-  return {
-    user: mapSupabaseUser(data.user),
-    emailConfirmationRequired: Boolean(data.user && !data.session),
-  };
+  return deriveSignUpOutcome(data, cleanEmail);
+}
+
+export async function resendSignupConfirmation(email: string): Promise<void> {
+  const client = requireClient();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error("Please enter the email address you registered with.");
+  }
+  const { error } = await client.auth.resend({
+    type: "signup",
+    email: cleanEmail,
+    options: {
+      emailRedirectTo:
+        typeof window !== "undefined"
+          ? window.location.origin + window.location.pathname
+          : undefined,
+    },
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function signInRegistered(
@@ -144,7 +232,7 @@ export async function signInRegistered(
     email: email.trim().toLowerCase(),
     password,
   });
-  if (error || !data.user) {
+  if (error || !data.user || !data.session?.access_token) {
     throw new Error(error?.message || "Invalid email or password.");
   }
   return mapSupabaseUser(data.user)!;
@@ -178,9 +266,15 @@ export async function upgradeAnonymousAccount(
     throw new Error(error?.message || "Unable to upgrade anonymous account.");
   }
 
+  const pendingVerification = Boolean(
+    data.user.is_anonymous ||
+      (data.user.new_email && data.user.new_email.toLowerCase() === cleanEmail) ||
+      data.user.email?.toLowerCase() !== cleanEmail
+  );
+
   return {
     user: mapSupabaseUser(data.user)!,
-    emailVerificationPending: data.user.email !== cleanEmail,
+    emailVerificationPending: pendingVerification,
   };
 }
 
@@ -270,7 +364,7 @@ export async function createPrivateUniverse(input: {
   description?: string;
   seedBankVersion?: string;
 }): Promise<SharedUniverse> {
-  const client = requireClient();
+  const { client } = await requireAuthenticatedSession();
   const { data, error } = await client.rpc("create_private_universe", {
     p_name: input.name.trim(),
     p_description: (input.description ?? "").trim(),
@@ -309,7 +403,7 @@ export async function createUniverseInvitation(input: {
   expiresInHours?: number;
   label?: string;
 }): Promise<UniverseInvitationResult> {
-  const client = requireClient();
+  const { client } = await requireAuthenticatedSession();
   const { data, error } = await client.rpc("create_universe_invitation", {
     p_universe_id: input.universeId,
     p_role: input.role ?? "participant",
@@ -350,7 +444,7 @@ export async function createUniverseInvitation(input: {
 export async function acceptUniverseInvitation(
   rawToken: string
 ): Promise<JoinUniverseResult> {
-  const client = requireClient();
+  const { client } = await requireAuthenticatedSession();
   const { data, error } = await client.rpc("accept_universe_invitation", {
     p_raw_token: rawToken.trim(),
   });
@@ -380,14 +474,40 @@ export async function recordSharedEncounter(input: {
   conceptStableKeys: string[];
   mode: EncounterMode;
   focusDisciplineId?: string | null;
+  clientVisitKey?: string | null;
 }): Promise<SharedEncounterReceipt> {
-  const client = requireClient();
-  const { data, error } = await client.rpc("record_shared_encounter", {
-    p_universe_id: input.universeId,
-    p_concept_stable_keys: input.conceptStableKeys,
-    p_mode: input.mode,
-    p_focus_discipline_id: input.focusDisciplineId ?? null,
-  });
+  const { client } = await requireAuthenticatedSession();
+  // Backwards-compatible: try extended signature with p_client_visit_key if migration 0004 is deployed,
+  // and gracefully fall back to the 4-arg M1 signature if 0004 has not yet been applied.
+  let res = input.clientVisitKey
+    ? await client.rpc("record_shared_encounter", {
+        p_universe_id: input.universeId,
+        p_concept_stable_keys: input.conceptStableKeys,
+        p_mode: input.mode,
+        p_focus_discipline_id: input.focusDisciplineId ?? null,
+        p_client_visit_key: input.clientVisitKey,
+      })
+    : await client.rpc("record_shared_encounter", {
+        p_universe_id: input.universeId,
+        p_concept_stable_keys: input.conceptStableKeys,
+        p_mode: input.mode,
+        p_focus_discipline_id: input.focusDisciplineId ?? null,
+      });
+
+  if (
+    res.error &&
+    input.clientVisitKey &&
+    /function|p_client_visit_key|argument/i.test(res.error.message)
+  ) {
+    res = await client.rpc("record_shared_encounter", {
+      p_universe_id: input.universeId,
+      p_concept_stable_keys: input.conceptStableKeys,
+      p_mode: input.mode,
+      p_focus_discipline_id: input.focusDisciplineId ?? null,
+    });
+  }
+
+  const { data, error } = res;
   if (error || !data) {
     throw new Error(error?.message || "Failed to record shared encounter.");
   }
@@ -396,12 +516,19 @@ export async function recordSharedEncounter(input: {
     amalgamation_version_id: string;
     canonical_concept_key: string;
     reused_existing: boolean;
+    is_revisit?: boolean;
+    user_revisit_count?: number;
   };
   return {
     amalgamationId: raw.amalgamation_id,
     amalgamationVersionId: raw.amalgamation_version_id,
     canonicalConceptKey: raw.canonical_concept_key,
     reusedExisting: raw.reused_existing,
+    isRevisit: Boolean(raw.is_revisit),
+    userRevisitCount:
+      typeof raw.user_revisit_count === "number"
+        ? raw.user_revisit_count
+        : undefined,
   };
 }
 
@@ -843,4 +970,77 @@ export async function reviewSharedEvidence(input: {
     throw new Error(error?.message || "Failed to update evidence verification status.");
   }
   return mapSharedEvidenceRow(data as RawEvidenceRow);
+}
+
+// ============================================================================
+// Milestone 1.1: Universe Passport Summary (Revisits + Participation Badges)
+// ============================================================================
+
+export async function getMyUniversePassportSummary(
+  universeId: string
+): Promise<UniversePassportSummary | null> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_my_universe_passport_summary", {
+    p_universe_id: universeId,
+  });
+  if (error) {
+    // Gracefully return null when migration 0004 has not yet been applied
+    if (/get_my_universe_passport_summary|does not exist|schema cache/i.test(error.message)) {
+      return null;
+    }
+    throw new Error(error.message);
+  }
+  if (!data) return null;
+  const raw = data as {
+    universe_id: string;
+    total_encounters: number;
+    unique_configurations_encountered: number;
+    revisit_count: number;
+    revisited_configurations_count: number;
+    lifetime_evaluations: number;
+    distinct_configurations_evaluated: number;
+    position_changes: number;
+    reasoned_position_changes: number;
+    verified_pioneer_count: number;
+    accretion_contributions: number;
+    evidence_submissions: number;
+    earned_badges?: Array<{
+      badge_id: string;
+      name: string;
+      description: string;
+      threshold: number;
+      qualifying_count: number;
+      awarded_at: string;
+    }>;
+  };
+  return {
+    universeId: raw.universe_id,
+    totalEncounters: Number(raw.total_encounters ?? 0),
+    uniqueConfigurationsEncountered: Number(
+      raw.unique_configurations_encountered ?? 0
+    ),
+    revisitCount: Number(raw.revisit_count ?? 0),
+    revisitedConfigurationsCount: Number(
+      raw.revisited_configurations_count ?? 0
+    ),
+    lifetimeEvaluations: Number(raw.lifetime_evaluations ?? 0),
+    distinctConfigurationsEvaluated: Number(
+      raw.distinct_configurations_evaluated ?? 0
+    ),
+    positionChanges: Number(raw.position_changes ?? 0),
+    reasonedPositionChanges: Number(raw.reasoned_position_changes ?? 0),
+    verifiedPioneerCount: Number(raw.verified_pioneer_count ?? 0),
+    accretionContributions: Number(raw.accretion_contributions ?? 0),
+    evidenceSubmissions: Number(raw.evidence_submissions ?? 0),
+    earnedBadges: Array.isArray(raw.earned_badges)
+      ? raw.earned_badges.map((b) => ({
+          badgeId: b.badge_id,
+          name: b.name,
+          description: b.description,
+          threshold: Number(b.threshold),
+          qualifyingCount: Number(b.qualifying_count),
+          awardedAt: b.awarded_at,
+        }))
+      : [],
+  };
 }

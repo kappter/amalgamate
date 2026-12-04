@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyHorizontalSwipe,
+  classifyStageSwipe,
   getContemplationPrompt,
   reduceDrawerState,
 } from "./drawers";
@@ -113,6 +114,112 @@ describe("Scroll-safe horizontal swipe classifier (D04)", () => {
         elapsedMs: 180,
         viewportWidth: 390,
         startedInInteractiveControl: true,
+      })
+    ).toBeNull();
+  });
+});
+
+describe("Milestone 1.1 Stage 4-way swipe classifier (E04)", () => {
+  it("recognizes intentional swipe-up (Potential) and swipe-down (Next Encounter) while retaining horizontal drawer gestures", () => {
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 420,
+        endX: 210,
+        endY: 300,
+        elapsedMs: 220,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      })
+    ).toBe("up");
+
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 260,
+        endX: 195,
+        endY: 380,
+        elapsedMs: 240,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      })
+    ).toBe("down");
+
+    expect(
+      classifyStageSwipe({
+        startX: 260,
+        startY: 360,
+        endX: 140,
+        endY: 350,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      })
+    ).toBe("left");
+  });
+
+  it("rejects vertical gestures during actual page scroll, text selection, open drawers, or OS/browser edge gutters", () => {
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 420,
+        endX: 202,
+        endY: 300,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
+        scrollYAtStart: 0,
+        scrollYAtEnd: 60,
+      })
+    ).toBeNull();
+
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 420,
+        endX: 202,
+        endY: 300,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
+        drawerOpen: true,
+      })
+    ).toBeNull();
+
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 420,
+        endX: 202,
+        endY: 300,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
+        hasTextSelection: true,
+      })
+    ).toBeNull();
+
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 30,
+        endX: 200,
+        endY: 180,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      })
+    ).toBeNull();
+
+    expect(
+      classifyStageSwipe({
+        startX: 200,
+        startY: 825,
+        endX: 200,
+        endY: 680,
+        elapsedMs: 200,
+        viewportWidth: 390,
+        viewportHeight: 844,
       })
     ).toBeNull();
   });

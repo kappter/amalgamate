@@ -288,7 +288,7 @@ export function getCanonicalActivitySummary(
   version: AmalgamationVersion,
   state: Pick<
     LocalUniverseState,
-    "amalgamations" | "versions" | "evaluations" | "conceptionNotes"
+    "amalgamations" | "versions" | "evaluations" | "conceptionNotes" | "events"
   >
 ): CanonicalActivitySummary {
   const demoAmalgamationIds = new Set(
@@ -328,8 +328,40 @@ export function getCanonicalActivitySummary(
     a.createdAt.localeCompare(b.createdAt)
   )[0];
 
+  const matchingRoots = matchingVersions.filter(
+    (v) => v.parentVersionId === null
+  );
+  const loggedRepeatRootAmalgamationIds = new Set<string>();
+  let explicitRevisitEvents = 0;
+  const seenVisitKeys = new Set<string>();
+  for (const ev of state.events ?? []) {
+    if (ev.type !== "encounter_revisited") continue;
+    if (ev.amalgamationId && demoAmalgamationIds.has(ev.amalgamationId)) continue;
+    const evKey =
+      typeof ev.metadata?.canonicalConceptKey === "string"
+        ? ev.metadata.canonicalConceptKey
+        : undefined;
+    if (evKey !== version.canonicalConceptKey) continue;
+    const dedup =
+      typeof ev.metadata?.visitKey === "string" ? ev.metadata.visitKey : ev.id;
+    if (seenVisitKeys.has(dedup)) continue;
+    seenVisitKeys.add(dedup);
+    explicitRevisitEvents += 1;
+    if (ev.amalgamationId && ev.metadata?.source === "repeat_root") {
+      loggedRepeatRootAmalgamationIds.add(ev.amalgamationId);
+    }
+  }
+  const unloggedRepeatRoots = Math.max(
+    0,
+    matchingRoots.filter(
+      (v) => !loggedRepeatRootAmalgamationIds.has(v.amalgamationId)
+    ).length - 1
+  );
+  const revisitCount = unloggedRepeatRoots + explicitRevisitEvents;
+
   return {
     canonicalConceptKey: version.canonicalConceptKey,
+    revisitCount,
     evaluationEventCount: matchingEvaluations.length,
     distinctLocalParticipants: matchingEvaluations.length > 0 ? 1 : 0,
     conceptionNoteCount: matchingNotes.length,

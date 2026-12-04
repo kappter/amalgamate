@@ -17,6 +17,18 @@ import {
   generateRandomEncounter,
 } from "@/modules/encounters";
 import {
+  detectNewlyUnlockedBadges,
+  evaluateParticipationBadges,
+  type ParticipationBadgeDefinition,
+  type ParticipationBadgeProgress,
+} from "@/modules/badges";
+import {
+  DEFAULT_SIDE_TARGET,
+  executeCompassAction,
+  type CompassAction,
+  type SideTargetConfig,
+} from "@/modules/exploration";
+import {
   createConceptionNote,
   getCanonicalActivitySummary,
   getConceptionNotesForVersion,
@@ -78,6 +90,25 @@ export interface AmalgamatorContextValue {
   activeLatestEvaluation: Evaluation | undefined;
   activeActivitySummary: CanonicalActivitySummary | null;
   metrics: DerivedParticipationMetrics;
+  badgeProgress: ParticipationBadgeProgress;
+  lastUnlockedBadges: ParticipationBadgeDefinition[];
+  clearLastUnlockedBadges: () => void;
+  leftTarget: SideTargetConfig;
+  rightTarget: SideTargetConfig;
+  setLeftTarget: React.Dispatch<React.SetStateAction<SideTargetConfig>>;
+  setRightTarget: React.Dispatch<React.SetStateAction<SideTargetConfig>>;
+  toggleLeftLock: () => void;
+  toggleRightLock: () => void;
+  resetTargets: () => void;
+  compassNotice: string | null;
+  clearCompassNotice: () => void;
+  runCompassAction: (action: CompassAction) => {
+    ok: boolean;
+    version: AmalgamationVersion | null;
+    isRevisit: boolean;
+    visitKey: string | null;
+    message: string;
+  };
   storageWarning: string | null;
   startRandomEncounter: () => AmalgamationVersion;
   startFocusEncounter: (
@@ -167,6 +198,35 @@ export function AmalgamatorProvider({
     return loaded;
   });
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [leftTarget, setLeftTarget] = useState<SideTargetConfig>(
+    DEFAULT_SIDE_TARGET
+  );
+  const [rightTarget, setRightTarget] = useState<SideTargetConfig>(
+    DEFAULT_SIDE_TARGET
+  );
+  const [compassNotice, setCompassNotice] = useState<string | null>(null);
+  const [lastUnlockedBadges, setLastUnlockedBadges] = useState<
+    ParticipationBadgeDefinition[]
+  >([]);
+
+  const clearCompassNotice = useCallback(() => setCompassNotice(null), []);
+  const clearLastUnlockedBadges = useCallback(
+    () => setLastUnlockedBadges([]),
+    []
+  );
+  const toggleLeftLock = useCallback(() => {
+    setLeftTarget((prev) => ({ ...prev, locked: !prev.locked }));
+    setCompassNotice(null);
+  }, []);
+  const toggleRightLock = useCallback(() => {
+    setRightTarget((prev) => ({ ...prev, locked: !prev.locked }));
+    setCompassNotice(null);
+  }, []);
+  const resetTargets = useCallback(() => {
+    setLeftTarget(DEFAULT_SIDE_TARGET);
+    setRightTarget(DEFAULT_SIDE_TARGET);
+    setCompassNotice(null);
+  }, []);
 
   useEffect(() => {
     const ok = saveLocalUniverseState(state);
@@ -246,41 +306,169 @@ export function AmalgamatorProvider({
     [state]
   );
 
+  const badgeProgress = useMemo(
+    () => evaluateParticipationBadges(metrics.distinctConfigurationsEvaluated),
+    [metrics.distinctConfigurationsEvaluated]
+  );
+
+  const commitNewRootEncounter = useCallback(
+    (input: {
+      conceptIds: string[];
+      mode: "random" | "focus";
+      focusDiscipline?: DisciplineId;
+      anchoredConceptId?: string;
+      metadata?: Record<string, string | number | boolean>;
+    }): { version: AmalgamationVersion; isRevisit: boolean; visitKey: string } => {
+      const now = new Date().toISOString();
+      const visitKey = generateStableId("visit");
+      const { amalgamation, version } = createRootEncounter({
+        conceptIds: input.conceptIds,
+        mode: input.mode,
+        focusDiscipline: input.focusDiscipline,
+        anchoredConceptId: input.anchoredConceptId,
+        universeId: state.universeId,
+        now,
+      });
+
+      const demoIds = new Set(
+        state.amalgamations.filter((a) => a.isDemo).map((a) => a.id)
+      );
+      const previouslySeen = state.versions.some(
+        (v) =>
+          !demoIds.has(v.amalgamationId) &&
+          v.canonicalConceptKey === version.canonicalConceptKey
+      );
+
+      const eventsToAdd: IntellectualEvent[] = [
+        {
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "encounter_created",
+          timestamp: now,
+          amalgamationId: amalgamation.id,
+          versionId: version.id,
+          discipline: input.focusDiscipline,
+          metadata: {
+            mode: input.mode,
+            canonicalConceptKey: version.canonicalConceptKey,
+            visitKey,
+            ...(input.metadata ?? {}),
+          },
+        },
+      ];
+
+      if (previouslySeen) {
+        eventsToAdd.push({
+          id: generateStableId("evt"),
+          universeId: state.universeId,
+          type: "encounter_revisited",
+          timestamp: now,
+          amalgamationId: amalgamation.id,
+          versionId: version.id,
+          metadata: {
+            canonicalConceptKey: version.canonicalConceptKey,
+            visitKey,
+            source: "repeat_root",
+          },
+        });
+      }
+
+      setState((prev) => ({
+        ...prev,
+        amalgamations: [amalgamation, ...prev.amalgamations],
+        versions: [...prev.versions, version],
+        events: [...prev.events, ...eventsToAdd],
+        activeAmalgamationId: amalgamation.id,
+        activeVersionId: version.id,
+        updatedAt: now,
+      }));
+
+      return { version, isRevisit: previouslySeen, visitKey };
+    },
+    [state.amalgamations, state.universeId, state.versions]
+  );
+
+  const runCompassAction = useCallback(
+    (action: CompassAction) => {
+      const currentConcepts = (activeVersion?.constituents ?? [])
+        .map((c) => catalog.get(c.conceptId))
+        .filter((c): c is Concept => Boolean(c));
+
+      const result = executeCompassAction(action, {
+        allConcepts,
+        currentConcepts,
+        leftTarget,
+        rightTarget,
+        previousCanonicalKey: activeVersion?.canonicalConceptKey ?? null,
+      });
+
+      if (!result.ok) {
+        setCompassNotice(result.message);
+        return {
+          ok: false,
+          version: null,
+          isRevisit: false,
+          visitKey: null,
+          message: result.message,
+        };
+      }
+
+      setLeftTarget(result.nextLeftTarget);
+      setRightTarget(result.nextRightTarget);
+      setCompassNotice(result.boundaryNote ?? null);
+
+      const hasFocusConstraint =
+        action !== "drift" &&
+        (result.nextLeftTarget.discipline !== "any" ||
+          result.nextRightTarget.discipline !== "any");
+      const focusDiscipline =
+        result.nextLeftTarget.discipline !== "any"
+          ? result.nextLeftTarget.discipline
+          : result.nextRightTarget.discipline !== "any"
+            ? result.nextRightTarget.discipline
+            : undefined;
+
+      const committed = commitNewRootEncounter({
+        conceptIds: result.concepts.map((c) => c.id),
+        mode: hasFocusConstraint ? "focus" : "random",
+        focusDiscipline,
+        anchoredConceptId: result.nextLeftTarget.locked
+          ? result.concepts[0]?.id
+          : result.nextRightTarget.locked
+            ? result.concepts[1]?.id
+            : undefined,
+        metadata: { compassAction: action },
+      });
+
+      return {
+        ok: true,
+        version: committed.version,
+        isRevisit: committed.isRevisit,
+        visitKey: committed.visitKey,
+        message: result.boundaryNote ?? result.description,
+      };
+    },
+    [
+      activeVersion,
+      allConcepts,
+      catalog,
+      commitNewRootEncounter,
+      leftTarget,
+      rightTarget,
+    ]
+  );
+
   const startRandomEncounter = useCallback(() => {
     const previousKey = activeVersion?.canonicalConceptKey ?? null;
     const pair = generateRandomEncounter(allConcepts, {
       previousCanonicalKey: previousKey,
     });
-    const now = new Date().toISOString();
-    const { amalgamation, version } = createRootEncounter({
+    const committed = commitNewRootEncounter({
       conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
       mode: "random",
-      universeId: state.universeId,
-      now,
     });
-
-    const event: IntellectualEvent = {
-      id: generateStableId("evt"),
-      universeId: state.universeId,
-      type: "encounter_created",
-      timestamp: now,
-      amalgamationId: amalgamation.id,
-      versionId: version.id,
-      metadata: { mode: "random" },
-    };
-
-    setState((prev) => ({
-      ...prev,
-      amalgamations: [amalgamation, ...prev.amalgamations],
-      versions: [...prev.versions, version],
-      events: [...prev.events, event],
-      activeAmalgamationId: amalgamation.id,
-      activeVersionId: version.id,
-      updatedAt: now,
-    }));
-
-    return version;
-  }, [allConcepts, activeVersion?.canonicalConceptKey, state.universeId]);
+    return committed.version;
+  }, [allConcepts, activeVersion?.canonicalConceptKey, commitNewRootEncounter]);
 
   const startFocusEncounter = useCallback(
     (discipline: DisciplineId, preferCrossDisciplinary = false) => {
@@ -289,40 +477,16 @@ export function AmalgamatorProvider({
         previousCanonicalKey: previousKey,
         preferCrossDisciplinary,
       });
-      const now = new Date().toISOString();
-      const { amalgamation, version } = createRootEncounter({
+      const committed = commitNewRootEncounter({
         conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
         mode: "focus",
         focusDiscipline: discipline,
         anchoredConceptId: pair.anchoredConceptId,
-        universeId: state.universeId,
-        now,
+        metadata: { preferCrossDisciplinary },
       });
-
-      const event: IntellectualEvent = {
-        id: generateStableId("evt"),
-        universeId: state.universeId,
-        type: "encounter_created",
-        timestamp: now,
-        amalgamationId: amalgamation.id,
-        versionId: version.id,
-        discipline,
-        metadata: { mode: "focus", preferCrossDisciplinary },
-      };
-
-      setState((prev) => ({
-        ...prev,
-        amalgamations: [amalgamation, ...prev.amalgamations],
-        versions: [...prev.versions, version],
-        events: [...prev.events, event],
-        activeAmalgamationId: amalgamation.id,
-        activeVersionId: version.id,
-        updatedAt: now,
-      }));
-
-      return version;
+      return committed.version;
     },
-    [allConcepts, activeVersion?.canonicalConceptKey, state.universeId]
+    [allConcepts, activeVersion?.canonicalConceptKey, commitNewRootEncounter]
   );
 
   const startEncounterFromConceptIds = useCallback(
@@ -331,34 +495,14 @@ export function AmalgamatorProvider({
         new Set(conceptIds.filter((id) => catalog.has(id)))
       );
       if (validIds.length < 2) return null;
-      const now = new Date().toISOString();
-      const { amalgamation, version } = createRootEncounter({
+      const committed = commitNewRootEncounter({
         conceptIds: validIds,
         mode: "random",
-        universeId: state.universeId,
-        now,
+        metadata: { source: "shared_open" },
       });
-      const event: IntellectualEvent = {
-        id: generateStableId("evt"),
-        universeId: state.universeId,
-        type: "encounter_created",
-        timestamp: now,
-        amalgamationId: amalgamation.id,
-        versionId: version.id,
-        metadata: { mode: "shared_open" },
-      };
-      setState((prev) => ({
-        ...prev,
-        amalgamations: [amalgamation, ...prev.amalgamations],
-        versions: [...prev.versions, version],
-        events: [...prev.events, event],
-        activeAmalgamationId: amalgamation.id,
-        activeVersionId: version.id,
-        updatedAt: now,
-      }));
-      return version;
+      return committed.version;
     },
-    [catalog, state.universeId]
+    [catalog, commitNewRootEncounter]
   );
 
   const inspectConcept = useCallback(
@@ -516,6 +660,30 @@ export function AmalgamatorProvider({
         });
       }
 
+      // Detect newly unlocked participation badge(s) without firing on duplicate re-evaluations
+      if (!activeAmalgamation.isDemo) {
+        const demoIds = new Set(
+          state.amalgamations.filter((a) => a.isDemo).map((a) => a.id)
+        );
+        const vMap = new Map(state.versions.map((v) => [v.id, v]));
+        const priorKeys = new Set<string>();
+        for (const ev of state.evaluations) {
+          if (demoIds.has(ev.amalgamationId)) continue;
+          const v = vMap.get(ev.versionId);
+          if (v) priorKeys.add(v.canonicalConceptKey);
+        }
+        const prevDistinct = priorKeys.size;
+        priorKeys.add(activeVersion.canonicalConceptKey);
+        const nextDistinct = priorKeys.size;
+        const newlyUnlocked = detectNewlyUnlockedBadges(
+          prevDistinct,
+          nextDistinct
+        );
+        if (newlyUnlocked.length > 0) {
+          setLastUnlockedBadges(newlyUnlocked);
+        }
+      }
+
       setState((prev) => ({
         ...prev,
         evaluations: [...prev.evaluations, created],
@@ -528,7 +696,14 @@ export function AmalgamatorProvider({
 
       return created;
     },
-    [activeAmalgamation, activeVersion, state.evaluations, state.universeId]
+    [
+      activeAmalgamation,
+      activeVersion,
+      state.amalgamations,
+      state.evaluations,
+      state.universeId,
+      state.versions,
+    ]
   );
 
   const submitLocalEvidence = useCallback(
@@ -770,10 +945,38 @@ export function AmalgamatorProvider({
           (versionId && versions.find((v) => v.id === versionId)) ||
           versions[versions.length - 1] ||
           null;
+        const nextVersionId = resolvedVersion?.id ?? target.rootVersionId;
+        // Never inflate revisits when clicking the already-active version or demo records
+        const isGenuineRevisit =
+          !target.isDemo &&
+          Boolean(resolvedVersion) &&
+          nextVersionId !== prev.activeVersionId;
+        const now = new Date().toISOString();
+        const nextEvents =
+          isGenuineRevisit && resolvedVersion
+            ? [
+                ...prev.events,
+                {
+                  id: generateStableId("evt"),
+                  universeId: prev.universeId,
+                  type: "encounter_revisited" as const,
+                  timestamp: now,
+                  amalgamationId: target.id,
+                  versionId: resolvedVersion.id,
+                  metadata: {
+                    canonicalConceptKey: resolvedVersion.canonicalConceptKey,
+                    visitKey: generateStableId("visit"),
+                    source: "history_reopen",
+                  },
+                },
+              ]
+            : prev.events;
         return {
           ...prev,
           activeAmalgamationId: target.id,
-          activeVersionId: resolvedVersion?.id ?? target.rootVersionId,
+          activeVersionId: nextVersionId,
+          events: nextEvents,
+          updatedAt: isGenuineRevisit ? now : prev.updatedAt,
         };
       });
     },
@@ -825,6 +1028,19 @@ export function AmalgamatorProvider({
     activeLatestEvaluation,
     activeActivitySummary,
     metrics,
+    badgeProgress,
+    lastUnlockedBadges,
+    clearLastUnlockedBadges,
+    leftTarget,
+    rightTarget,
+    setLeftTarget,
+    setRightTarget,
+    toggleLeftLock,
+    toggleRightLock,
+    resetTargets,
+    compassNotice,
+    clearCompassNotice,
+    runCompassAction,
     storageWarning,
     startRandomEncounter,
     startFocusEncounter,

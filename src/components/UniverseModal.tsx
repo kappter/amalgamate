@@ -32,6 +32,8 @@ export function UniverseModal({
   const {
     supabaseConfigured,
     user,
+    hasActiveSession,
+    pendingEmailConfirmation,
     universes,
     activeSpace,
     activeUniverse,
@@ -279,17 +281,20 @@ export function UniverseModal({
             (see <code className="text-slate-100">docs/SUPABASE_SETUP.md</code>)
             to create private shared universes and invite collaborators.
           </div>
-        ) : !user ? (
+        ) : !hasActiveSession || !user ? (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/25 bg-sky-400/8 p-4 text-xs text-slate-200">
             <div>
               <div className="font-semibold text-sky-200">
-                Sign in or start a Guest session to participate in shared
-                universes
+                {pendingEmailConfirmation
+                  ? "Confirm your email and sign in to unlock shared universes"
+                  : "Sign in or start a Guest session to participate in shared universes"}
               </div>
               <p className="mt-0.5 text-slate-400">
-                {pendingInviteToken
-                  ? "An invitation link is ready — sign in or continue as Guest to accept it."
-                  : "Local exploration always stays open without an account."}
+                {pendingEmailConfirmation
+                  ? `Email verification is still pending for ${pendingEmailConfirmation}. Shared universes require an active authenticated session.`
+                  : pendingInviteToken
+                    ? "An invitation link is ready — sign in or continue as Guest to accept it."
+                    : "Local exploration always stays open without an account."}
               </p>
             </div>
             <button
