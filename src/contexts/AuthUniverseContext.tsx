@@ -29,15 +29,19 @@ import {
   createUniverseInvitation,
   getAmalgamationBuzzDetail,
   getCanonicalBuzzSummary,
+  getMyBranchCoverageSummaryRpc,
   getMyUniversePassportSummary,
   getSharedAmalgamationEvidence,
   getSharedAmalgamationById,
   getUniverseActivitySince,
+  importHierarchicalConceptBankRpc,
   importLocalHistoryToUniverse,
   listMyUniverses,
   listSharedLineageVersions,
   listUniverseActivity,
   listUniverseBornConcepts,
+  listUniverseConceptBanksRpc,
+  listUniverseImportedConceptsRpc,
   listUniverseModerationAuditLog,
   markActivityEventsRead,
   moderateSharedContentItem,
@@ -48,6 +52,7 @@ import {
   reportSharedEvidence,
   resendSignupConfirmation,
   restoreSession,
+  reverseConceptBankImportRpc,
   saveSharedPrivateNote,
   sendPasswordRecovery,
   signInAnonymously,
@@ -59,8 +64,14 @@ import {
   subscribeAuthChanges,
   subscribeUniverseHeartbeat,
   upgradeAnonymousAccount,
+  upsertBranchBadgeConfigRpc,
   withdrawSharedProposedName,
+  type SharedBankImportReceipt,
 } from "@/modules/supabase/service";
+import type {
+  BankCoverageSummary,
+  ImportedConceptBankRecord,
+} from "@/modules/seed-engine/types";
 import {
   computeSharedCanonicalKey,
   type AuthUserSummary,
@@ -84,6 +95,7 @@ import {
   type UniversePassportSummary,
 } from "@/modules/supabase/types";
 import type {
+  Concept,
   EncounterMode,
   EvaluationClassification,
   EvidenceDraftInput,
@@ -118,6 +130,9 @@ interface AuthUniverseContextValue {
   sharedEvidence: SharedEvidenceCollection | null;
   sharedBuzzDetail: SharedAmalgamationBuzzDetail | null;
   universeBornConcepts: UniverseBornConceptItem[];
+  sharedConceptBanks: ImportedConceptBankRecord[];
+  sharedImportedConcepts: Concept[];
+  sharedBranchCoverage: BankCoverageSummary[];
   moderationAuditLog: ModerationAuditEntry[];
   heartbeatStatus: "idle" | "live" | "polling";
   audioEnabled: boolean;
@@ -240,6 +255,42 @@ interface AuthUniverseContextValue {
     reason?: string;
   }) => Promise<void>;
   refreshModerationAuditLog: () => Promise<void>;
+  refreshSharedConceptBanks: () => Promise<void>;
+  importSharedConceptBank: (input: {
+    bankSlug: string;
+    bankName: string;
+    bankDescription?: string;
+    sourceFilename: string;
+    sourceSha256: string;
+    sourceAttribution?: string;
+    rightsSummary?: string;
+    nodes: Array<{
+      node_id: string;
+      parent_id: string;
+      name: string;
+      type: "category" | "concept";
+      definition?: string;
+      source_url?: string;
+      rights?: string;
+      difficulty?: string;
+      source_ref?: string;
+    }>;
+  }) => Promise<SharedBankImportReceipt>;
+  reverseSharedConceptBank: (
+    bankImportId: string,
+    reason?: string
+  ) => Promise<void>;
+  upsertSharedBranchBadge: (input: {
+    bankImportId: string;
+    branchNodeKey: string;
+    badgeSlug: string;
+    badgeName: string;
+    badgeDescription?: string;
+    minDistinctConcepts: number;
+    minCoverageRatio?: number | null;
+    accentHex?: string;
+    isActive?: boolean;
+  }) => Promise<void>;
   markEventsRead: (eventIds: string[]) => Promise<void>;
   markAllActivityRead: () => Promise<void>;
   migrateLocalHistory: (
@@ -303,6 +354,15 @@ export function AuthUniverseProvider({
   const [universeBornConcepts, setUniverseBornConcepts] = useState<
     UniverseBornConceptItem[]
   >([]);
+  const [sharedConceptBanks, setSharedConceptBanks] = useState<
+    ImportedConceptBankRecord[]
+  >([]);
+  const [sharedImportedConcepts, setSharedImportedConcepts] = useState<
+    Concept[]
+  >([]);
+  const [sharedBranchCoverage, setSharedBranchCoverage] = useState<
+    BankCoverageSummary[]
+  >([]);
   const [moderationAuditLog, setModerationAuditLog] = useState<
     ModerationAuditEntry[]
   >([]);
@@ -365,6 +425,9 @@ export function AuthUniverseProvider({
     setSharedBuzzDetail(null);
     setActiveSharedPointer(null);
     setUniverseBornConcepts([]);
+    setSharedConceptBanks([]);
+    setSharedImportedConcepts([]);
+    setSharedBranchCoverage([]);
     setModerationAuditLog([]);
     setLatestDiscoveryBlip(null);
     heartbeatCursorRef.current = null;
@@ -448,13 +511,27 @@ export function AuthUniverseProvider({
       setSharedLineage([]);
       setUniversePassport(null);
       setUniverseBornConcepts([]);
+      setSharedConceptBanks([]);
+      setSharedImportedConcepts([]);
+      setSharedBranchCoverage([]);
       return;
     }
-    const [heartbeatBatch, lineage, passport, bornConcepts] = await Promise.all([
+    const [
+      heartbeatBatch,
+      lineage,
+      passport,
+      bornConcepts,
+      importedBanks,
+      importedConcepts,
+      branchCov,
+    ] = await Promise.all([
       getUniverseActivitySince(activeUniverse.id, null, 60).catch(() => null),
       listSharedLineageVersions(activeUniverse.id),
       getMyUniversePassportSummary(activeUniverse.id).catch(() => null),
       listUniverseBornConcepts(activeUniverse.id).catch(() => []),
+      listUniverseConceptBanksRpc(activeUniverse.id, true).catch(() => []),
+      listUniverseImportedConceptsRpc(activeUniverse.id).catch(() => []),
+      getMyBranchCoverageSummaryRpc(activeUniverse.id).catch(() => []),
     ]);
     if (heartbeatBatch) {
       setActivityEvents(heartbeatBatch.events);
@@ -472,6 +549,9 @@ export function AuthUniverseProvider({
     setSharedLineage(lineage);
     setUniversePassport(passport);
     setUniverseBornConcepts(bornConcepts);
+    setSharedConceptBanks(importedBanks);
+    setSharedImportedConcepts(importedConcepts);
+    setSharedBranchCoverage(branchCov);
   }, [hasActiveSession, user, activeUniverse]);
 
   const reconcileHeartbeat = useCallback(async () => {
@@ -1188,6 +1268,92 @@ export function AuthUniverseProvider({
     [refreshActivityAndLineage]
   );
 
+  const refreshSharedConceptBanks = useCallback(async () => {
+    if (!hasActiveSession || !user || !activeUniverse) {
+      setSharedConceptBanks([]);
+      setSharedImportedConcepts([]);
+      setSharedBranchCoverage([]);
+      return;
+    }
+    const [banks, concepts, coverage] = await Promise.all([
+      listUniverseConceptBanksRpc(activeUniverse.id, true).catch(() => []),
+      listUniverseImportedConceptsRpc(activeUniverse.id).catch(() => []),
+      getMyBranchCoverageSummaryRpc(activeUniverse.id).catch(() => []),
+    ]);
+    setSharedConceptBanks(banks);
+    setSharedImportedConcepts(concepts);
+    setSharedBranchCoverage(coverage);
+  }, [hasActiveSession, user, activeUniverse]);
+
+  const importSharedConceptBank = useCallback(
+    async (input: {
+      bankSlug: string;
+      bankName: string;
+      bankDescription?: string;
+      sourceFilename: string;
+      sourceSha256: string;
+      sourceAttribution?: string;
+      rightsSummary?: string;
+      nodes: Array<{
+        node_id: string;
+        parent_id: string;
+        name: string;
+        type: "category" | "concept";
+        definition?: string;
+        source_url?: string;
+        rights?: string;
+        difficulty?: string;
+        source_ref?: string;
+      }>;
+    }) => {
+      if (!hasActiveSession || !user || !activeUniverse) {
+        throw new Error("Join or select a shared universe before importing.");
+      }
+      const receipt = await importHierarchicalConceptBankRpc({
+        universeId: activeUniverse.id,
+        ...input,
+      });
+      await refreshSharedConceptBanks();
+      return receipt;
+    },
+    [hasActiveSession, user, activeUniverse, refreshSharedConceptBanks]
+  );
+
+  const reverseSharedConceptBank = useCallback(
+    async (bankImportId: string, reason?: string) => {
+      if (!hasActiveSession || !user || !activeUniverse) {
+        throw new Error("Select a shared universe before reversing an import.");
+      }
+      await reverseConceptBankImportRpc(bankImportId, reason);
+      await refreshSharedConceptBanks();
+    },
+    [hasActiveSession, user, activeUniverse, refreshSharedConceptBanks]
+  );
+
+  const upsertSharedBranchBadge = useCallback(
+    async (input: {
+      bankImportId: string;
+      branchNodeKey: string;
+      badgeSlug: string;
+      badgeName: string;
+      badgeDescription?: string;
+      minDistinctConcepts: number;
+      minCoverageRatio?: number | null;
+      accentHex?: string;
+      isActive?: boolean;
+    }) => {
+      if (!hasActiveSession || !user || !activeUniverse) {
+        throw new Error("Select a shared universe to configure branch badges.");
+      }
+      await upsertBranchBadgeConfigRpc({
+        universeId: activeUniverse.id,
+        ...input,
+      });
+      await refreshSharedConceptBanks();
+    },
+    [hasActiveSession, user, activeUniverse, refreshSharedConceptBanks]
+  );
+
   const value: AuthUniverseContextValue = {
     supabaseConfigured,
     authLoading,
@@ -1204,6 +1370,9 @@ export function AuthUniverseProvider({
     sharedEvidence,
     sharedBuzzDetail,
     universeBornConcepts,
+    sharedConceptBanks,
+    sharedImportedConcepts,
+    sharedBranchCoverage,
     moderationAuditLog,
     heartbeatStatus,
     audioEnabled,
@@ -1246,6 +1415,10 @@ export function AuthUniverseProvider({
     reportContentInUniverse,
     moderateContentInUniverse,
     refreshModerationAuditLog,
+    refreshSharedConceptBanks,
+    importSharedConceptBank,
+    reverseSharedConceptBank,
+    upsertSharedBranchBadge,
     markEventsRead,
     markAllActivityRead,
     migrateLocalHistory,

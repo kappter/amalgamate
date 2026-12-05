@@ -1639,3 +1639,253 @@ export async function listUniverseModerationAuditLog(
     };
   });
 }
+
+// ============================================================================
+// Milestone 1.3: The Seed Engine (Hierarchical Concept-Bank Importer)
+// ============================================================================
+
+export interface SharedBankImportReceipt {
+  bankImportId: string;
+  conceptBankId: string;
+  universeId: string;
+  bankSlug: string;
+  bankName: string;
+  versionNumber: number;
+  versionLabel: string;
+  status: "active" | "superseded" | "reversed";
+  nodeCount: number;
+  categoryCount: number;
+  conceptCount: number;
+  reusedCanonicalConceptsCount: number;
+  createdCanonicalConceptsCount: number;
+  maxDepth: number;
+}
+
+export async function importHierarchicalConceptBankRpc(input: {
+  universeId: string;
+  bankSlug: string;
+  bankName: string;
+  bankDescription?: string;
+  sourceFilename: string;
+  sourceSha256: string;
+  sourceAttribution?: string;
+  rightsSummary?: string;
+  nodes: Array<{
+    node_id: string;
+    parent_id: string;
+    name: string;
+    type: "category" | "concept";
+    definition?: string;
+    source_url?: string;
+    rights?: string;
+    difficulty?: string;
+    source_ref?: string;
+  }>;
+}): Promise<SharedBankImportReceipt> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("import_hierarchical_concept_bank", {
+    p_universe_id: input.universeId,
+    p_bank_slug: input.bankSlug,
+    p_bank_name: input.bankName,
+    p_nodes: input.nodes,
+    p_bank_description: input.bankDescription ?? "",
+    p_source_filename: input.sourceFilename,
+    p_source_sha256: input.sourceSha256,
+    p_source_attribution: input.sourceAttribution ?? "",
+    p_rights_summary: input.rightsSummary ?? "",
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to import hierarchical concept bank.");
+  }
+  const raw = data as Record<string, unknown>;
+  return {
+    bankImportId: String(raw.bank_import_id),
+    conceptBankId: String(raw.concept_bank_id),
+    universeId: String(raw.universe_id),
+    bankSlug: String(raw.bank_slug),
+    bankName: String(raw.bank_name),
+    versionNumber: Number(raw.version_number ?? 1),
+    versionLabel: String(raw.version_label ?? "v1"),
+    status: (raw.status as "active" | "superseded" | "reversed") ?? "active",
+    nodeCount: Number(raw.node_count ?? 0),
+    categoryCount: Number(raw.category_count ?? 0),
+    conceptCount: Number(raw.concept_count ?? 0),
+    reusedCanonicalConceptsCount: Number(raw.reused_canonical_concepts_count ?? 0),
+    createdCanonicalConceptsCount: Number(raw.created_canonical_concepts_count ?? 0),
+    maxDepth: Number(raw.max_depth ?? 0),
+  };
+}
+
+export async function reverseConceptBankImportRpc(
+  bankImportId: string,
+  reason?: string
+): Promise<{ bankImportId: string; status: string; restoredBankImportId: string | null }> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("reverse_concept_bank_import", {
+    p_bank_import_id: bankImportId,
+    p_reason: reason?.trim() || "Reversed by universe administrator",
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to reverse concept bank import.");
+  }
+  const raw = data as Record<string, unknown>;
+  return {
+    bankImportId: String(raw.bank_import_id),
+    status: String(raw.status ?? "reversed"),
+    restoredBankImportId: raw.restored_bank_import_id
+      ? String(raw.restored_bank_import_id)
+      : null,
+  };
+}
+
+export async function listUniverseConceptBanksRpc(
+  universeId: string,
+  includeHistory = true
+): Promise<import("../seed-engine/types").ImportedConceptBankRecord[]> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("list_universe_concept_banks", {
+    p_universe_id: universeId,
+    p_include_history: includeHistory,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return [];
+    throw new Error(error.message);
+  }
+  if (!Array.isArray(data)) return [];
+
+  const summaryRows = data as Array<Record<string, unknown>>;
+  const hydrated = await Promise.all(
+    summaryRows.map(async (row) => {
+      const id = String(row.id);
+      const status = (row.status as "active" | "superseded" | "reversed") ?? "active";
+      if (status === "active") {
+        const full = await getConceptBankHierarchyRpc(id).catch(() => null);
+        if (full) return full;
+      }
+      return {
+        id,
+        universeId: String(row.universe_id),
+        bankSlug: String(row.bank_slug),
+        bankName: String(row.bank_name),
+        bankDescription: String(row.bank_description ?? ""),
+        versionNumber: Number(row.version_number ?? 1),
+        versionLabel: String(row.version_label ?? "v1"),
+        status,
+        sourceFilename: String(row.source_filename ?? ""),
+        sourceSha256: String(row.source_sha256 ?? ""),
+        sourceAttribution: String(row.source_attribution ?? ""),
+        rightsSummary: String(row.rights_summary ?? ""),
+        nodeCount: Number(row.node_count ?? 0),
+        categoryCount: Number(row.category_count ?? 0),
+        conceptCount: Number(row.concept_count ?? 0),
+        reusedCanonicalConceptsCount: Number(row.reused_canonical_concepts_count ?? 0),
+        createdCanonicalConceptsCount: Number(row.created_canonical_concepts_count ?? 0),
+        maxDepth: Number(row.max_depth ?? 0),
+        importedByLabel: String(row.imported_by_name ?? "Curator"),
+        importedAt: String(row.imported_at ?? ""),
+        reversedAt: row.reversed_at ? String(row.reversed_at) : null,
+        reversalReason: row.reversal_reason ? String(row.reversal_reason) : null,
+        nodes: [],
+        branchConceptIdsByNodeKey: {},
+      };
+    })
+  );
+  return hydrated;
+}
+
+export async function getConceptBankHierarchyRpc(
+  bankImportId: string
+): Promise<import("../seed-engine/types").ImportedConceptBankRecord | null> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_concept_bank_hierarchy", {
+    p_bank_import_id: bankImportId,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return null;
+    throw new Error(error.message);
+  }
+  if (!data) return null;
+  return data as import("../seed-engine/types").ImportedConceptBankRecord;
+}
+
+export async function listUniverseImportedConceptsRpc(
+  universeId: string
+): Promise<import("../types").Concept[]> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("list_universe_imported_concepts", {
+    p_universe_id: universeId,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return [];
+    throw new Error(error.message);
+  }
+  if (!Array.isArray(data)) return [];
+  return data.map((row) => {
+    const r = row as Record<string, unknown>;
+    const diff = String(r.difficulty ?? "intermediate");
+    const validDiff = (
+      ["foundational", "intermediate", "advanced", "graduate", "specialized"].includes(diff)
+        ? diff
+        : "intermediate"
+    ) as import("../types").DifficultyTier;
+    return {
+      id: String(r.stable_key),
+      name: String(r.name),
+      definition: String(r.definition ?? ""),
+      discipline: "custom",
+      subtopic: String(r.subtopic ?? ""),
+      difficulty: validDiff,
+      source: "seed",
+      bankId: String(r.bank_slug ?? "imported"),
+      bankVersion: String(r.bank_version ?? "v1"),
+      version: 1,
+      createdAt: r.created_at ? String(r.created_at) : undefined,
+    };
+  });
+}
+
+export async function upsertBranchBadgeConfigRpc(input: {
+  universeId: string;
+  bankImportId: string;
+  branchNodeKey: string;
+  badgeSlug: string;
+  badgeName: string;
+  badgeDescription?: string;
+  minDistinctConcepts: number;
+  minCoverageRatio?: number | null;
+  accentHex?: string;
+  isActive?: boolean;
+}): Promise<void> {
+  const { client } = await requireAuthenticatedSession();
+  const { error } = await client.rpc("upsert_branch_badge_config", {
+    p_universe_id: input.universeId,
+    p_bank_import_id: input.bankImportId,
+    p_branch_node_key: input.branchNodeKey,
+    p_badge_slug: input.badgeSlug,
+    p_badge_name: input.badgeName,
+    p_badge_description: input.badgeDescription ?? "",
+    p_min_distinct_concepts: input.minDistinctConcepts,
+    p_min_coverage_ratio: input.minCoverageRatio ?? null,
+    p_accent_hex: input.accentHex ?? "#e5b567",
+    p_is_active: input.isActive ?? true,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function getMyBranchCoverageSummaryRpc(
+  universeId: string
+): Promise<import("../seed-engine/types").BankCoverageSummary[]> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_my_branch_coverage_summary", {
+    p_universe_id: universeId,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return [];
+    throw new Error(error.message);
+  }
+  if (!data) return [];
+  const raw = data as { banks?: import("../seed-engine/types").BankCoverageSummary[] };
+  return Array.isArray(raw.banks) ? raw.banks : [];
+}

@@ -80,13 +80,27 @@ export interface SideTargetConfig {
   discipline: DisciplineId | "any";
   level: TargetLevelFilter;
   locked: boolean;
+  /** Optional M1.3 Seed Engine branch target key ("<bankImportId>::<branchNodeKey>") */
+  branchTargetKey?: string | null;
+  /** Optional human-readable label for the selected branch */
+  branchLabel?: string | null;
 }
 
 export const DEFAULT_SIDE_TARGET: SideTargetConfig = {
   discipline: "any",
   level: "any",
   locked: false,
+  branchTargetKey: null,
+  branchLabel: null,
 };
+
+/**
+ * Resolves an imported hierarchical branch target key to the exact set of
+ * distinct canonical concept IDs belonging to that branch.
+ */
+export type BranchConceptResolver = (
+  branchTargetKey: string
+) => ReadonlySet<string> | null;
 
 export type CompassAction =
   | "explore"
@@ -138,6 +152,10 @@ export function getLevelLabel(level: TargetLevelFilter): string {
 
 export function formatSideTargetSummary(target: SideTargetConfig): string {
   const levelPart = target.level === "any" ? "" : getLevelLabel(target.level);
+  if (target.branchTargetKey) {
+    const branchPart = target.branchLabel || "Imported Branch";
+    return levelPart ? `${levelPart} ${branchPart}` : branchPart;
+  }
   const discPart =
     target.discipline === "any"
       ? "Any Discipline"
@@ -148,9 +166,18 @@ export function formatSideTargetSummary(target: SideTargetConfig): string {
 
 export function matchesSideTarget(
   concept: Concept,
-  target: Pick<SideTargetConfig, "discipline" | "level">
+  target: Pick<SideTargetConfig, "discipline" | "level" | "branchTargetKey">,
+  branchConceptResolver?: BranchConceptResolver
 ): boolean {
-  if (target.discipline !== "any" && concept.discipline !== target.discipline) {
+  if (target.branchTargetKey && branchConceptResolver) {
+    const branchIds = branchConceptResolver(target.branchTargetKey);
+    if (!branchIds || !branchIds.has(concept.id)) {
+      return false;
+    }
+  } else if (
+    target.discipline !== "any" &&
+    concept.discipline !== target.discipline
+  ) {
     return false;
   }
   if (target.level === "any") return true;
@@ -161,16 +188,20 @@ export function matchesSideTarget(
 }
 
 /**
- * Filters concepts strictly according to a side's discipline and level constraints.
+ * Filters concepts strictly according to a side's branch/discipline and level constraints.
  * NEVER silently relaxes constraints when a pool is empty (E02 invariant).
  */
 export function filterConceptsForSide(
   allConcepts: readonly Concept[],
-  target: Pick<SideTargetConfig, "discipline" | "level">,
-  excludeIds: ReadonlySet<string> = new Set()
+  target: Pick<
+    SideTargetConfig,
+    "discipline" | "level" | "branchTargetKey" | "branchLabel"
+  >,
+  excludeIds: ReadonlySet<string> = new Set(),
+  branchConceptResolver?: BranchConceptResolver
 ): FilteredPoolResult {
   const matchingConstraints = allConcepts.filter((c) =>
-    matchesSideTarget(c, target)
+    matchesSideTarget(c, target, branchConceptResolver)
   );
   const pool = matchingConstraints.filter((c) => !excludeIds.has(c.id));
 
@@ -209,12 +240,17 @@ export function filterConceptsForSide(
  */
 export function getPopulatedHierarchyLevels(
   allConcepts: readonly Concept[],
-  discipline: DisciplineId | "any"
+  discipline: DisciplineId | "any",
+  branchTargetKey?: string | null,
+  branchConceptResolver?: BranchConceptResolver
 ): DifficultyTier[] {
-  const scoped =
-    discipline === "any"
-      ? allConcepts
-      : allConcepts.filter((c) => c.discipline === discipline);
+  let scoped: readonly Concept[] = allConcepts;
+  if (branchTargetKey && branchConceptResolver) {
+    const branchIds = branchConceptResolver(branchTargetKey);
+    scoped = branchIds ? allConcepts.filter((c) => branchIds.has(c.id)) : [];
+  } else if (discipline !== "any") {
+    scoped = allConcepts.filter((c) => c.discipline === discipline);
+  }
   const present = new Set(scoped.map((c) => c.difficulty));
   return HIERARCHY_LEVEL_ORDER.filter((tier) => present.has(tier));
 }
@@ -234,9 +270,16 @@ export function stepHierarchyLevel(
   discipline: DisciplineId | "any",
   currentTargetLevel: TargetLevelFilter,
   currentConcept: Concept | undefined,
-  direction: "broaden" | "deepen"
+  direction: "broaden" | "deepen",
+  branchTargetKey?: string | null,
+  branchConceptResolver?: BranchConceptResolver
 ): HierarchyStepResult {
-  const populated = getPopulatedHierarchyLevels(allConcepts, discipline);
+  const populated = getPopulatedHierarchyLevels(
+    allConcepts,
+    discipline,
+    branchTargetKey,
+    branchConceptResolver
+  );
   if (populated.length === 0) {
     return { nextLevel: null, atBoundary: true, boundaryLevel: null };
   }
@@ -300,11 +343,17 @@ function pickDistinctPairFromTargets(
   options: {
     previousCanonicalKey?: string | null;
     rng: RandomFn;
+    branchConceptResolver?: BranchConceptResolver;
   }
 ):
   | { ok: true; pair: [Concept, Concept] }
   | { ok: false; code: "empty_pool" | "duplicate_exhausted"; message: string } {
-  const leftCheck = filterConceptsForSide(allConcepts, leftTarget);
+  const leftCheck = filterConceptsForSide(
+    allConcepts,
+    leftTarget,
+    new Set(),
+    options.branchConceptResolver
+  );
   if (leftCheck.pool.length === 0) {
     return {
       ok: false,
@@ -313,7 +362,12 @@ function pickDistinctPairFromTargets(
     };
   }
 
-  const rightCheck = filterConceptsForSide(allConcepts, rightTarget);
+  const rightCheck = filterConceptsForSide(
+    allConcepts,
+    rightTarget,
+    new Set(),
+    options.branchConceptResolver
+  );
   if (rightCheck.pool.length === 0) {
     return {
       ok: false,
@@ -373,10 +427,17 @@ export function executeCompassAction(
     rightTarget: SideTargetConfig;
     previousCanonicalKey?: string | null;
     rng?: RandomFn;
+    branchConceptResolver?: BranchConceptResolver;
   }
 ): CompassExecutionResult {
   const rng = params.rng ?? Math.random;
-  const { allConcepts, currentConcepts, leftTarget, rightTarget } = params;
+  const {
+    allConcepts,
+    currentConcepts,
+    leftTarget,
+    rightTarget,
+    branchConceptResolver,
+  } = params;
   const currentLeft = currentConcepts[0];
   const currentRight = currentConcepts[1];
   const extraAccreted = currentConcepts.slice(2);
@@ -439,7 +500,8 @@ export function executeCompassAction(
     const freshResult = filterConceptsForSide(
       allConcepts,
       leftTarget,
-      preferFreshExclude
+      preferFreshExclude,
+      branchConceptResolver
     );
     if (freshResult.pool.length > 0) {
       const replacement = pickRandom(freshResult.pool, rng);
@@ -454,7 +516,12 @@ export function executeCompassAction(
     }
 
     // Check if there are zero concepts even without excluding currentLeft
-    const strictCheck = filterConceptsForSide(allConcepts, leftTarget, retainIds);
+    const strictCheck = filterConceptsForSide(
+      allConcepts,
+      leftTarget,
+      retainIds,
+      branchConceptResolver
+    );
     if (strictCheck.pool.length === 0) {
       return {
         ok: false,
@@ -499,7 +566,8 @@ export function executeCompassAction(
     const freshResult = filterConceptsForSide(
       allConcepts,
       rightTarget,
-      preferFreshExclude
+      preferFreshExclude,
+      branchConceptResolver
     );
     if (freshResult.pool.length > 0) {
       const replacement = pickRandom(freshResult.pool, rng);
@@ -513,7 +581,12 @@ export function executeCompassAction(
       };
     }
 
-    const strictCheck = filterConceptsForSide(allConcepts, rightTarget, retainIds);
+    const strictCheck = filterConceptsForSide(
+      allConcepts,
+      rightTarget,
+      retainIds,
+      branchConceptResolver
+    );
     if (strictCheck.pool.length === 0) {
       return {
         ok: false,
@@ -551,11 +624,21 @@ export function executeCompassAction(
       const preferFresh = new Set(exclude);
       if (currentRight) preferFresh.add(currentRight.id);
 
-      const fresh = filterConceptsForSide(allConcepts, rightTarget, preferFresh);
+      const fresh = filterConceptsForSide(
+        allConcepts,
+        rightTarget,
+        preferFresh,
+        branchConceptResolver
+      );
       const fallback =
         fresh.pool.length > 0
           ? fresh
-          : filterConceptsForSide(allConcepts, rightTarget, exclude);
+          : filterConceptsForSide(
+              allConcepts,
+              rightTarget,
+              exclude,
+              branchConceptResolver
+            );
 
       if (fallback.pool.length === 0) {
         return {
@@ -584,11 +667,21 @@ export function executeCompassAction(
       const preferFresh = new Set(exclude);
       if (currentLeft) preferFresh.add(currentLeft.id);
 
-      const fresh = filterConceptsForSide(allConcepts, leftTarget, preferFresh);
+      const fresh = filterConceptsForSide(
+        allConcepts,
+        leftTarget,
+        preferFresh,
+        branchConceptResolver
+      );
       const fallback =
         fresh.pool.length > 0
           ? fresh
-          : filterConceptsForSide(allConcepts, leftTarget, exclude);
+          : filterConceptsForSide(
+              allConcepts,
+              leftTarget,
+              exclude,
+              branchConceptResolver
+            );
 
       if (fallback.pool.length === 0) {
         return {
@@ -619,6 +712,7 @@ export function executeCompassAction(
       {
         previousCanonicalKey: params.previousCanonicalKey,
         rng,
+        branchConceptResolver,
       }
     );
     if (!picked.ok) {
@@ -653,7 +747,9 @@ export function executeCompassAction(
         leftTarget.discipline,
         leftTarget.level,
         currentLeft,
-        direction
+        direction,
+        leftTarget.branchTargetKey,
+        branchConceptResolver
       );
 
   const rightStep = rightTarget.locked
@@ -663,7 +759,9 @@ export function executeCompassAction(
         rightTarget.discipline,
         rightTarget.level,
         currentRight,
-        direction
+        direction,
+        rightTarget.branchTargetKey,
+        branchConceptResolver
       );
 
   const leftCanMove = !leftTarget.locked && leftStep.nextLevel !== null;
@@ -697,7 +795,11 @@ export function executeCompassAction(
       allConcepts.filter((c) => !retainedExtraIds.has(c.id)),
       nextLeftTarget,
       nextRightTarget,
-      { previousCanonicalKey: params.previousCanonicalKey, rng }
+      {
+        previousCanonicalKey: params.previousCanonicalKey,
+        rng,
+        branchConceptResolver,
+      }
     );
     if (!picked.ok) {
       return { ok: false, action, code: picked.code, message: picked.message };
@@ -706,7 +808,12 @@ export function executeCompassAction(
     resolvedRight = picked.pair[1];
   } else if (leftCanMove && currentRight) {
     const exclude = new Set([currentRight.id, ...Array.from(retainedExtraIds)]);
-    const check = filterConceptsForSide(allConcepts, nextLeftTarget, exclude);
+    const check = filterConceptsForSide(
+      allConcepts,
+      nextLeftTarget,
+      exclude,
+      branchConceptResolver
+    );
     if (check.pool.length === 0) {
       return {
         ok: false,
@@ -721,7 +828,12 @@ export function executeCompassAction(
     resolvedLeft = pickRandom(check.pool, rng);
   } else if (rightCanMove && currentLeft) {
     const exclude = new Set([currentLeft.id, ...Array.from(retainedExtraIds)]);
-    const check = filterConceptsForSide(allConcepts, nextRightTarget, exclude);
+    const check = filterConceptsForSide(
+      allConcepts,
+      nextRightTarget,
+      exclude,
+      branchConceptResolver
+    );
     if (check.pool.length === 0) {
       return {
         ok: false,

@@ -56,6 +56,22 @@ import {
   loadLocalUniverseState,
   saveLocalUniverseState,
 } from "@/modules/persistence";
+import {
+  buildBranchTargetOptions,
+  buildLocalBankImportTransaction,
+  computeBankBranchCoverageSummaries,
+  computeTextSha256Hex,
+  loadLocalSeedEngineState,
+  resolveBranchConceptIdSet,
+  reverseLocalBankImport,
+  saveLocalSeedEngineState,
+  type BankCoverageSummary,
+  type BranchBadgeConfig,
+  type BranchTargetOption,
+  type ImportedConceptBankRecord,
+  type LocalSeedEngineState,
+  type SeedImportPreview,
+} from "@/modules/seed-engine";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import { ALL_DISCIPLINES } from "@/modules/concept-banks";
 import type {
@@ -166,6 +182,43 @@ export interface AmalgamatorContextValue {
   exportLocalHistory: () => string;
   importLocalHistory: (jsonText: string) => void;
   resetLocalHistory: () => void;
+  // Milestone 1.3: The Seed Engine
+  importedConceptBanks: ImportedConceptBankRecord[];
+  activeImportedConceptBanks: ImportedConceptBankRecord[];
+  branchTargetOptions: BranchTargetOption[];
+  branchCoverageSummaries: BankCoverageSummary[];
+  canImportConceptBanks: boolean;
+  importConceptBankAuthorizationReason: string | null;
+  commitSeedBankImport: (input: {
+    bankName: string;
+    bankSlug?: string;
+    bankDescription?: string;
+    sourceFilename: string;
+    csvText: string;
+    sourceAttribution?: string;
+    rightsSummary?: string;
+    preview: SeedImportPreview;
+  }) => Promise<{ bankName: string; versionLabel: string; conceptCount: number }>;
+  reverseConceptBankImport: (
+    bankImportId: string,
+    reason?: string
+  ) => Promise<void>;
+  saveBranchBadgeConfig: (input: {
+    bankImportId: string;
+    branchNodeKey: string;
+    badgeSlug: string;
+    badgeName: string;
+    badgeDescription?: string;
+    minDistinctConcepts: number;
+    minCoverageRatio?: number | null;
+    accentHex?: string;
+    isActive?: boolean;
+  }) => Promise<void>;
+  targetOrbWithBranch: (
+    side: "left" | "right" | "both",
+    targetKey: string | null,
+    branchLabel?: string | null
+  ) => void;
 }
 
 const AmalgamatorContext = createContext<AmalgamatorContextValue | null>(null);
@@ -193,7 +246,19 @@ export function AmalgamatorProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { activeUniverse, universeBornConcepts } = useAuthUniverse();
+  const {
+    activeUniverse,
+    universeBornConcepts,
+    sharedConceptBanks,
+    sharedImportedConcepts,
+    sharedBranchCoverage,
+    importSharedConceptBank,
+    reverseSharedConceptBank,
+    upsertSharedBranchBadge,
+  } = useAuthUniverse();
+  const [localSeedState, setLocalSeedState] = useState<LocalSeedEngineState>(
+    () => loadLocalSeedEngineState()
+  );
   const [state, setState] = useState<LocalUniverseState>(() => {
     const loaded = loadLocalUniverseState();
     // Seed a welcoming first encounter on clean boot without fabricating any evaluations
@@ -271,6 +336,13 @@ export function AmalgamatorProvider({
     );
   }, [state]);
 
+  useEffect(() => {
+    const res = saveLocalSeedEngineState(localSeedState);
+    if (!res.ok && res.warning) {
+      setStorageWarning(res.warning);
+    }
+  }, [localSeedState]);
+
   const setLocalProposedName = useCallback(
     (canonicalConceptKey: string, name: string, rationale = "") => {
       const trimmed = name.trim();
@@ -340,12 +412,63 @@ export function AmalgamatorProvider({
     });
   }, [activeUniverse, universeBornConcepts]);
 
+  const importedConceptBanks = useMemo<ImportedConceptBankRecord[]>(() => {
+    if (activeUniverse) {
+      return sharedConceptBanks;
+    }
+    return localSeedState.banks;
+  }, [activeUniverse, sharedConceptBanks, localSeedState.banks]);
+
+  const activeImportedConceptBanks = useMemo(
+    () => importedConceptBanks.filter((b) => b.status === "active"),
+    [importedConceptBanks]
+  );
+
+  const activeImportedConcepts = useMemo<Concept[]>(() => {
+    if (activeUniverse) {
+      return sharedImportedConcepts;
+    }
+    return localSeedState.importedConcepts;
+  }, [activeUniverse, sharedImportedConcepts, localSeedState.importedConcepts]);
+
+  const branchTargetOptions = useMemo(
+    () => buildBranchTargetOptions(activeImportedConceptBanks),
+    [activeImportedConceptBanks]
+  );
+
+  const branchConceptResolver = useCallback(
+    (branchTargetKey: string) =>
+      resolveBranchConceptIdSet(activeImportedConceptBanks, branchTargetKey),
+    [activeImportedConceptBanks]
+  );
+
+  const canImportConceptBanks = useMemo(() => {
+    if (!activeUniverse) return true; // Local workspace owner
+    return activeUniverse.role === "administrator";
+  }, [activeUniverse]);
+
+  const importConceptBankAuthorizationReason = useMemo(() => {
+    if (!activeUniverse) return null;
+    if (activeUniverse.role === "administrator") return null;
+    return `Only universe administrators can import or reverse concept banks in "${activeUniverse.name}". Your role is "${activeUniverse.role}".`;
+  }, [activeUniverse]);
+
   const mergedExtraConcepts = useMemo(() => {
-    if (activeUniverseConcepts.length === 0) return state.customConcepts;
-    const seen = new Set(state.customConcepts.map((c) => c.id));
-    const additions = activeUniverseConcepts.filter((c) => !seen.has(c.id));
-    return [...additions, ...state.customConcepts];
-  }, [activeUniverseConcepts, state.customConcepts]);
+    const combined: Concept[] = [];
+    const seen = new Set<string>();
+    const pushIfNew = (list: readonly Concept[]) => {
+      for (const c of list) {
+        if (!seen.has(c.id)) {
+          seen.add(c.id);
+          combined.push(c);
+        }
+      }
+    };
+    pushIfNew(activeUniverseConcepts);
+    pushIfNew(activeImportedConcepts);
+    pushIfNew(state.customConcepts);
+    return combined;
+  }, [activeUniverseConcepts, activeImportedConcepts, state.customConcepts]);
 
   const catalog = useMemo(
     () => buildConceptCatalog(mergedExtraConcepts, SAILBOAT_CONCEPT_LIST),
@@ -420,6 +543,40 @@ export function AmalgamatorProvider({
     () => evaluateParticipationBadges(metrics.distinctConfigurationsEvaluated),
     [metrics.distinctConfigurationsEvaluated]
   );
+
+  const localExposedConceptIds = useMemo(() => {
+    const demoIds = new Set(
+      state.amalgamations.filter((a) => a.isDemo).map((a) => a.id)
+    );
+    const exposed = new Set<string>();
+    for (const v of state.versions) {
+      if (demoIds.has(v.amalgamationId)) continue;
+      for (const c of v.constituents) {
+        exposed.add(c.conceptId);
+      }
+    }
+    for (const cid of state.investigatedConceptIds) {
+      exposed.add(cid);
+    }
+    return exposed;
+  }, [state.amalgamations, state.versions, state.investigatedConceptIds]);
+
+  const branchCoverageSummaries = useMemo<BankCoverageSummary[]>(() => {
+    if (activeUniverse) {
+      return sharedBranchCoverage;
+    }
+    return computeBankBranchCoverageSummaries(
+      activeImportedConceptBanks,
+      localExposedConceptIds,
+      localSeedState.branchBadges
+    );
+  }, [
+    activeUniverse,
+    sharedBranchCoverage,
+    activeImportedConceptBanks,
+    localExposedConceptIds,
+    localSeedState.branchBadges,
+  ]);
 
   const commitNewRootEncounter = useCallback(
     (input: {
@@ -510,6 +667,7 @@ export function AmalgamatorProvider({
         leftTarget,
         rightTarget,
         previousCanonicalKey: activeVersion?.canonicalConceptKey ?? null,
+        branchConceptResolver,
       });
 
       if (!result.ok) {
@@ -530,7 +688,9 @@ export function AmalgamatorProvider({
       const hasFocusConstraint =
         action !== "drift" &&
         (result.nextLeftTarget.discipline !== "any" ||
-          result.nextRightTarget.discipline !== "any");
+          result.nextRightTarget.discipline !== "any" ||
+          Boolean(result.nextLeftTarget.branchTargetKey) ||
+          Boolean(result.nextRightTarget.branchTargetKey));
       const focusDiscipline =
         result.nextLeftTarget.discipline !== "any"
           ? result.nextLeftTarget.discipline
@@ -561,6 +721,7 @@ export function AmalgamatorProvider({
     [
       activeVersion,
       allConcepts,
+      branchConceptResolver,
       catalog,
       commitNewRootEncounter,
       leftTarget,
@@ -1124,6 +1285,241 @@ export function AmalgamatorProvider({
     });
   }, []);
 
+  const commitSeedBankImport = useCallback(
+    async (input: {
+      bankName: string;
+      bankSlug?: string;
+      bankDescription?: string;
+      sourceFilename: string;
+      csvText: string;
+      sourceAttribution?: string;
+      rightsSummary?: string;
+      preview: SeedImportPreview;
+    }) => {
+      if (!canImportConceptBanks) {
+        throw new Error(
+          importConceptBankAuthorizationReason ||
+            "You are not authorized to import concept banks into this universe."
+        );
+      }
+      if (!input.preview.valid) {
+        throw new Error("Resolve all CSV validation errors before importing.");
+      }
+
+      if (activeUniverse) {
+        const sha256 = await computeTextSha256Hex(input.csvText);
+        const receipt = await importSharedConceptBank({
+          bankSlug: input.bankSlug || input.bankName || input.sourceFilename,
+          bankName: input.bankName,
+          bankDescription: input.bankDescription,
+          sourceFilename: input.sourceFilename,
+          sourceSha256: sha256,
+          sourceAttribution: input.sourceAttribution,
+          rightsSummary: input.rightsSummary,
+          nodes: input.preview.rows.map((r) => ({
+            node_id: r.nodeId,
+            parent_id: r.parentId,
+            name: r.name,
+            type: r.type,
+            definition: r.definition,
+            source_url: r.sourceUrl,
+            rights: r.rights,
+            difficulty: r.difficulty,
+            source_ref: r.sourceRef,
+          })),
+        });
+        return {
+          bankName: receipt.bankName,
+          versionLabel: receipt.versionLabel,
+          conceptCount: receipt.conceptCount,
+        };
+      }
+
+      const tx = await buildLocalBankImportTransaction({
+        universeId: state.universeId,
+        bankName: input.bankName,
+        bankSlug: input.bankSlug,
+        bankDescription: input.bankDescription,
+        sourceFilename: input.sourceFilename,
+        csvText: input.csvText,
+        sourceAttribution: input.sourceAttribution,
+        rightsSummary: input.rightsSummary,
+        preview: input.preview,
+        existingCatalog: allConcepts,
+        priorBanks: localSeedState.banks,
+      });
+
+      setLocalSeedState((prev) => ({
+        ...prev,
+        banks: tx.nextBanks,
+        importedConcepts: [
+          ...prev.importedConcepts,
+          ...tx.newCanonicalConcepts,
+        ],
+      }));
+
+      return {
+        bankName: tx.createdBank.bankName,
+        versionLabel: tx.createdBank.versionLabel,
+        conceptCount: tx.createdBank.conceptCount,
+      };
+    },
+    [
+      canImportConceptBanks,
+      importConceptBankAuthorizationReason,
+      activeUniverse,
+      importSharedConceptBank,
+      state.universeId,
+      allConcepts,
+      localSeedState.banks,
+    ]
+  );
+
+  const reverseConceptBankImport = useCallback(
+    async (bankImportId: string, reason?: string) => {
+      if (!canImportConceptBanks) {
+        throw new Error(
+          importConceptBankAuthorizationReason ||
+            "You are not authorized to reverse concept bank imports."
+        );
+      }
+      if (activeUniverse) {
+        await reverseSharedConceptBank(bankImportId, reason);
+      } else {
+        setLocalSeedState((prev) => ({
+          ...prev,
+          banks: reverseLocalBankImport(prev.banks, bankImportId, reason),
+        }));
+      }
+      // Clear any active orb targeting pointing at the reversed bank import
+      const prefix = `${bankImportId}::`;
+      setLeftTarget((prev) =>
+        prev.branchTargetKey?.startsWith(prefix)
+          ? { ...prev, branchTargetKey: null, branchLabel: null }
+          : prev
+      );
+      setRightTarget((prev) =>
+        prev.branchTargetKey?.startsWith(prefix)
+          ? { ...prev, branchTargetKey: null, branchLabel: null }
+          : prev
+      );
+    },
+    [
+      canImportConceptBanks,
+      importConceptBankAuthorizationReason,
+      activeUniverse,
+      reverseSharedConceptBank,
+    ]
+  );
+
+  const saveBranchBadgeConfig = useCallback(
+    async (input: {
+      bankImportId: string;
+      branchNodeKey: string;
+      badgeSlug: string;
+      badgeName: string;
+      badgeDescription?: string;
+      minDistinctConcepts: number;
+      minCoverageRatio?: number | null;
+      accentHex?: string;
+      isActive?: boolean;
+    }) => {
+      if (!canImportConceptBanks) {
+        throw new Error(
+          importConceptBankAuthorizationReason ||
+            "Only authorized administrators can configure branch exploration badges."
+        );
+      }
+      if (activeUniverse) {
+        await upsertSharedBranchBadge(input);
+        return;
+      }
+      const now = new Date().toISOString();
+      const slug =
+        input.badgeSlug
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || generateStableId("bbadge");
+      const targetBank = localSeedState.banks.find(
+        (b) => b.id === input.bankImportId
+      );
+      const targetNode = targetBank?.nodes.find(
+        (n) => n.nodeKey === input.branchNodeKey
+      );
+      const newCfg: BranchBadgeConfig = {
+        id: generateStableId("bbadge"),
+        universeId: state.universeId,
+        bankImportId: input.bankImportId,
+        bankSlug: targetBank?.bankSlug ?? "imported-bank",
+        branchNodeKey: input.branchNodeKey,
+        branchName: targetNode?.name ?? input.branchNodeKey,
+        badgeSlug: slug,
+        badgeName: input.badgeName.trim(),
+        badgeDescription: (input.badgeDescription ?? "").trim(),
+        minDistinctConcepts: Math.max(1, Math.floor(input.minDistinctConcepts)),
+        minCoverageRatio:
+          input.minCoverageRatio === undefined ? null : input.minCoverageRatio,
+        accentHex: input.accentHex || "#e5b567",
+        isActive: input.isActive ?? true,
+        createdAt: now,
+      };
+      setLocalSeedState((prev) => ({
+        ...prev,
+        branchBadges: [
+          newCfg,
+          ...prev.branchBadges.filter(
+            (b) =>
+              !(
+                b.bankImportId === newCfg.bankImportId &&
+                b.branchNodeKey === newCfg.branchNodeKey &&
+                b.badgeSlug === newCfg.badgeSlug
+              )
+          ),
+        ],
+      }));
+    },
+    [
+      canImportConceptBanks,
+      importConceptBankAuthorizationReason,
+      activeUniverse,
+      upsertSharedBranchBadge,
+      state.universeId,
+    ]
+  );
+
+  const targetOrbWithBranch = useCallback(
+    (
+      side: "left" | "right" | "both",
+      targetKey: string | null,
+      branchLabel?: string | null
+    ) => {
+      const resolvedLabel =
+        branchLabel ??
+        (targetKey
+          ? (branchTargetOptions.find((o) => o.targetKey === targetKey)
+              ?.branchName ?? "Imported Branch")
+          : null);
+      const apply = (prev: SideTargetConfig): SideTargetConfig => ({
+        ...prev,
+        discipline: targetKey ? "any" : prev.discipline,
+        branchTargetKey: targetKey,
+        branchLabel: targetKey ? resolvedLabel : null,
+      });
+      if (side === "left" || side === "both") {
+        setLeftTarget(apply);
+      }
+      if (side === "right" || side === "both") {
+        setRightTarget(apply);
+      }
+      setCompassNotice(
+        targetKey
+          ? `Targeted ${side === "both" ? "both orbs" : `${side} orb`} to ${resolvedLabel}. Press Explore to draw from this branch.`
+          : null
+      );
+    },
+    [branchTargetOptions]
+  );
+
   const value: AmalgamatorContextValue = {
     state,
     catalog,
@@ -1169,6 +1565,16 @@ export function AmalgamatorProvider({
     exportLocalHistory,
     importLocalHistory,
     resetLocalHistory,
+    importedConceptBanks,
+    activeImportedConceptBanks,
+    branchTargetOptions,
+    branchCoverageSummaries,
+    canImportConceptBanks,
+    importConceptBankAuthorizationReason,
+    commitSeedBankImport,
+    reverseConceptBankImport,
+    saveBranchBadgeConfig,
+    targetOrbWithBranch,
   };
 
   return (

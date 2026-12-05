@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { BookOpen, CheckCircle2, Compass, Search } from "lucide-react";
+import { BookOpen, CheckCircle2, Compass, FileSpreadsheet, Search } from "lucide-react";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
+import { SeedEngineImporter } from "@/components/SeedEngineImporter";
 import {
   ALL_DISCIPLINES,
   DIFFICULTY_LABELS,
@@ -13,10 +14,25 @@ import { cn } from "@/lib/utils";
 
 interface ConceptBankViewProps {
   onFocusDiscipline: (discipline: DisciplineId) => void;
+  onTargetBranchAndExplore?: (
+    side: "left" | "right" | "both",
+    targetKey: string,
+    branchLabel: string
+  ) => void;
 }
 
-export function ConceptBankView({ onFocusDiscipline }: ConceptBankViewProps) {
-  const { state, inspectConcept } = useAmalgamator();
+export function ConceptBankView({
+  onFocusDiscipline,
+  onTargetBranchAndExplore,
+}: ConceptBankViewProps) {
+  const {
+    state,
+    allConcepts,
+    activeImportedConceptBanks,
+    inspectConcept,
+    targetOrbWithBranch,
+  } = useAmalgamator();
+  const [subView, setSubView] = useState<"seed-engine" | "catalog">("seed-engine");
   const [query, setQuery] = useState("");
   const [discipline, setDiscipline] = useState<DisciplineId | "all">("all");
   const [difficulty, setDifficulty] = useState<DifficultyTier | "all">("all");
@@ -26,14 +42,24 @@ export function ConceptBankView({ onFocusDiscipline }: ConceptBankViewProps) {
     [state.investigatedConceptIds]
   );
 
+  const extraCatalogConcepts = useMemo(
+    () =>
+      allConcepts.filter(
+        (c) =>
+          c.bankId !== SEED_BANK_INFO.bankId &&
+          c.source !== "demo"
+      ),
+    [allConcepts]
+  );
+
   const filtered = useMemo(
     () =>
       searchConcepts(query, {
         discipline,
         difficulty,
-        customConcepts: state.customConcepts,
+        customConcepts: extraCatalogConcepts,
       }),
-    [query, discipline, difficulty, state.customConcepts]
+    [query, discipline, difficulty, extraCatalogConcepts]
   );
 
   // Group filtered concepts by discipline -> subtopic for textbook-like readability
@@ -49,6 +75,65 @@ export function ConceptBankView({ onFocusDiscipline }: ConceptBankViewProps) {
 
   return (
     <div className="space-y-5">
+      {/* Sub-navigation between Seed Engine CSV Importer and Concept Catalog */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Concept Bank workspace"
+          className="inline-flex rounded-xl border border-slate-400/18 bg-slate-950/75 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "seed-engine"}
+            data-testid="tab-seed-engine"
+            onClick={() => setSubView("seed-engine")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              subView === "seed-engine"
+                ? "bg-amber-300/18 text-amber-100 border border-amber-300/35"
+                : "text-slate-400 hover:text-slate-200"
+            )}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>Seed Engine (CSV Importer)</span>
+            {activeImportedConceptBanks.length > 0 && (
+              <span className="font-mono-meta rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] text-emerald-200">
+                {activeImportedConceptBanks.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "catalog"}
+            data-testid="tab-concept-catalog"
+            onClick={() => setSubView("catalog")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              subView === "catalog"
+                ? "bg-amber-300/18 text-amber-100 border border-amber-300/35"
+                : "text-slate-400 hover:text-slate-200"
+            )}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>Browse All Concepts ({allConcepts.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {subView === "seed-engine" ? (
+        <SeedEngineImporter
+          onTargetBranchAndExplore={(side, targetKey, branchLabel) => {
+            if (onTargetBranchAndExplore) {
+              onTargetBranchAndExplore(side, targetKey, branchLabel);
+            } else {
+              targetOrbWithBranch(side, targetKey, branchLabel);
+            }
+          }}
+        />
+      ) : (
+        <>
       <section className="celestial-panel rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -70,7 +155,8 @@ export function ConceptBankView({ onFocusDiscipline }: ConceptBankViewProps) {
           </div>
           <div className="font-mono-meta rounded-xl border border-slate-400/18 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
             Showing {filtered.length} concepts ({state.customConcepts.length}{" "}
-            user-proposed)
+            user-proposed · {activeImportedConceptBanks.length} imported{" "}
+            {activeImportedConceptBanks.length === 1 ? "bank" : "banks"})
           </div>
         </div>
 
@@ -214,6 +300,8 @@ export function ConceptBankView({ onFocusDiscipline }: ConceptBankViewProps) {
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

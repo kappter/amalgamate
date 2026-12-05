@@ -1436,7 +1436,363 @@ BEGIN
     EXECUTE 'RESET ROLE';
   END;
 
-  RAISE NOTICE 'ALL MILESTONE 1 + 1.1 + 1.2 + ADVERSARIAL EPISTEMIC-INDEPENDENCE SECURITY ASSERTIONS PASSED!';
+  -- ==========================================================================
+  -- Milestone 1.3: The Seed Engine SQL Acceptance Suite (SE1 - SE7)
+  --   SE1: Authorization & direct table write denial
+  --   SE2: Transactional validation (missing parent, duplicate ID, cycles, bad URL)
+  --   SE3: Multi-depth UTF-8/Unicode import + non-overwriting canonical reuse
+  --   SE4: Cross-bank canonical concept reuse without duplicating concepts
+  --   SE5: Versioning, cross-bank encounters & reversible import records
+  --   SE6: Cross-universe RLS isolation on all Seed Engine tables & RPCs
+  --   SE7: Versioned branch exposure coverage & configurable branch badges
+  -- ==========================================================================
+  DECLARE
+    v_se_blocked boolean := false;
+    v_se_imp_1 jsonb;
+    v_se_imp_2 jsonb;
+    v_se_imp_v2 jsonb;
+    v_se_rev jsonb;
+    v_se_hier jsonb;
+    v_se_cov_1 jsonb;
+    v_se_cov_2 jsonb;
+    v_se_badge jsonb;
+    v_res_def_before text;
+    v_res_def_after text;
+    v_res_id uuid;
+    v_wabi_key text;
+    v_ma_key text;
+    v_euler_key text;
+    v_cross_enc jsonb;
+    v_bank_count integer;
+    v_branch_exposed integer;
+    v_branch_total integer;
+    v_badge_earned boolean;
+  BEGIN
+    -- Capture existing Seed Bank v1 "Resonance" canonical definition before any import
+    EXECUTE 'RESET ROLE';
+    SELECT c.id, cv.definition INTO v_res_id, v_res_def_before
+    FROM public.concepts c
+    JOIN public.concept_versions cv ON cv.concept_id = c.id AND cv.version_number = 1
+    WHERE c.stable_key = 'concept_phys_resonance' AND c.universe_id IS NULL;
+    ASSERT v_res_id IS NOT NULL, 'Expected seed concept_phys_resonance to exist';
+
+    -- SE1: Ordinary participant Bob CANNOT import or directly write concept_bank_imports
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.import_hierarchical_concept_bank(
+        v_univ.id,
+        'bob-unauthorized-bank',
+        'Unauthorized Bank',
+        jsonb_build_array(
+          jsonb_build_object('node_id','r1','parent_id','','name','Root','type','category'),
+          jsonb_build_object('node_id','c1','parent_id','r1','name','Test Concept','type','concept')
+        )
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE1 FAILED: Ordinary participant Bob imported a concept bank!';
+
+    v_se_blocked := false;
+    BEGIN
+      INSERT INTO public.concept_bank_imports (
+        universe_id, concept_bank_id, bank_slug, bank_name, version_number, version_label, imported_by
+      ) VALUES (
+        v_univ.id, gen_random_uuid(), 'forged', 'Forged', 1, 'v1', v_user_b
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE1 FAILED: Authenticated member directly inserted into concept_bank_imports!';
+
+    -- SE2: Authorized Owner Alice tests transactional rejection of invalid CSV payloads
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    -- SE2a: Missing parent
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.import_hierarchical_concept_bank(
+        v_univ.id, 'bad-missing-parent', 'Bad Missing Parent',
+        jsonb_build_array(
+          jsonb_build_object('node_id','c1','parent_id','ghost_parent','name','Orphan','type','concept')
+        )
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE2a FAILED: Missing parent was not rejected!';
+
+    -- SE2b: Duplicate node_id
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.import_hierarchical_concept_bank(
+        v_univ.id, 'bad-dup', 'Bad Duplicate',
+        jsonb_build_array(
+          jsonb_build_object('node_id','n1','parent_id','','name','Root','type','category'),
+          jsonb_build_object('node_id','n1','parent_id','n1','name','Dup','type','concept')
+        )
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE2b FAILED: Duplicate node_id was not rejected!';
+
+    -- SE2c: Circular reference (2-node cycle A -> B -> A)
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.import_hierarchical_concept_bank(
+        v_univ.id, 'bad-cycle', 'Bad Cycle',
+        jsonb_build_array(
+          jsonb_build_object('node_id','root','parent_id','','name','Root','type','category'),
+          jsonb_build_object('node_id','a','parent_id','b','name','Cycle A','type','category'),
+          jsonb_build_object('node_id','b','parent_id','a','name','Cycle B','type','concept')
+        )
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE2c FAILED: Circular reference cycle A <-> B was not rejected!';
+
+    -- SE2d: Unsafe javascript: URL
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.import_hierarchical_concept_bank(
+        v_univ.id, 'bad-url', 'Bad URL',
+        jsonb_build_array(
+          jsonb_build_object('node_id','r1','parent_id','','name','Root','type','category'),
+          jsonb_build_object('node_id','c1','parent_id','r1','name','Bad Link','type','concept','source_url','javascript:alert(1)')
+        )
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE2d FAILED: Unsafe javascript: source_url was not rejected!';
+
+    -- Verify atomic rollback left zero banks created
+    SELECT count(*) INTO v_bank_count FROM public.list_universe_concept_banks(v_univ.id, true);
+    ASSERT v_bank_count = 0, format('SE2 FAILED: Expected 0 banks after rejected imports, got %s', v_bank_count);
+
+    -- SE3: Valid multi-depth UTF-8/Unicode import with existing canonical concept "Resonance"
+    v_se_imp_1 := public.import_hierarchical_concept_bank(
+      v_univ.id,
+      'systems-aesthetics',
+      'Systems & Aesthetics Atlas',
+      jsonb_build_array(
+        jsonb_build_object('node_id','root','parent_id','','name','Systems & Aesthetics','type','category','definition','Root atlas'),
+        jsonb_build_object('node_id','cat_aes','parent_id','root','name','Aesthetics','type','category'),
+        jsonb_build_object('node_id','cat_jp','parent_id','cat_aes','name','Japanese Aesthetics','type','category'),
+        jsonb_build_object('node_id','con_wabi','parent_id','cat_jp','name','Wabi-sabi (侘寂)','type','concept','definition','Transience and quiet imperfection.','source_url','https://en.wikipedia.org/wiki/Wabi-sabi','rights','CC-BY-SA-4.0','difficulty','intermediate','source_ref','Unit II.1.1'),
+        jsonb_build_object('node_id','con_ma','parent_id','cat_jp','name','Ma (間)','type','concept','definition','Meaningful negative space and interval.','source_url','https://en.wikipedia.org/wiki/Ma_(negative_space)','rights','CC-BY-SA-4.0','difficulty','advanced','source_ref','Unit II.1.2'),
+        jsonb_build_object('node_id','cat_phys','parent_id','root','name','Acoustics','type','category'),
+        jsonb_build_object('node_id','con_res_ref','parent_id','cat_phys','name','Resonance','type','concept','definition','Alternate bank-specific note that MUST NOT overwrite canonical seed Resonance.','difficulty','foundational','source_ref','Unit I.1.1')
+      ),
+      'Multilingual test atlas',
+      'systems-aesthetics.csv',
+      'abc123sha',
+      'Curator Atlas',
+      'CC-BY-SA-4.0'
+    );
+    ASSERT (v_se_imp_1 ->> 'version_number')::integer = 1, 'SE3 FAILED: Expected version_number = 1';
+    ASSERT (v_se_imp_1 ->> 'max_depth')::integer = 3, format('SE3 FAILED: Expected max_depth = 3, got %s', v_se_imp_1 ->> 'max_depth');
+    ASSERT (v_se_imp_1 ->> 'concept_count')::integer = 3, 'SE3 FAILED: Expected 3 distinct concepts';
+    ASSERT (v_se_imp_1 ->> 'reused_canonical_concepts_count')::integer = 1,
+      format('SE3 FAILED: Expected 1 reused canonical concept (Resonance), got %s', v_se_imp_1 ->> 'reused_canonical_concepts_count');
+    ASSERT (v_se_imp_1 ->> 'created_canonical_concepts_count')::integer = 2,
+      format('SE3 FAILED: Expected 2 created canonical concepts, got %s', v_se_imp_1 ->> 'created_canonical_concepts_count');
+
+    -- Verify existing Seed Bank v1 "Resonance" canonical definition was NEVER overwritten!
+    EXECUTE 'RESET ROLE';
+    SELECT cv.definition INTO v_res_def_after
+    FROM public.concept_versions cv
+    WHERE cv.concept_id = v_res_id AND cv.version_number = 1;
+    ASSERT v_res_def_after = v_res_def_before,
+      'SE3 FAILED: Importing a bank silently overwrote existing canonical Resonance definition!';
+
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    -- SE4: Second separate bank reuses BOTH "Wabi-sabi (侘寂)" and "Resonance" without duplicating canonical identities!
+    v_se_imp_2 := public.import_hierarchical_concept_bank(
+      v_univ.id,
+      'topology-and-craft',
+      'Topology & Craft Bank',
+      jsonb_build_array(
+        jsonb_build_object('node_id','tc_root','parent_id','','name','Topology & Craft','type','category'),
+        jsonb_build_object('node_id','tc_euler','parent_id','tc_root','name','Euler Characteristic (χ)','type','concept','definition','Topological invariant χ = V - E + F.','difficulty','graduate','source_ref','Math 1'),
+        jsonb_build_object('node_id','tc_wabi','parent_id','tc_root','name','Wabi-sabi (侘寂)','type','concept','definition','Cross-bank reference to Wabi-sabi.','source_ref','Craft 1'),
+        jsonb_build_object('node_id','tc_res','parent_id','tc_root','name','Resonance','type','concept','definition','Cross-bank reference to Resonance.','source_ref','Craft 2')
+      ),
+      'Second bank for cross-bank exploration',
+      'topology-craft.csv'
+    );
+    ASSERT (v_se_imp_2 ->> 'reused_canonical_concepts_count')::integer = 2,
+      format('SE4 FAILED: Expected 2 reused canonical concepts across banks, got %s', v_se_imp_2 ->> 'reused_canonical_concepts_count');
+    ASSERT (v_se_imp_2 ->> 'created_canonical_concepts_count')::integer = 1,
+      format('SE4 FAILED: Expected 1 newly created concept (Euler), got %s', v_se_imp_2 ->> 'created_canonical_concepts_count');
+
+    -- Inspect hierarchy to obtain stable keys of Wabi-sabi, Ma, and Euler
+    v_se_hier := public.get_concept_bank_hierarchy((v_se_imp_1 ->> 'bank_import_id')::uuid);
+    SELECT n ->> 'canonicalConceptId' INTO v_wabi_key
+    FROM jsonb_array_elements(v_se_hier -> 'nodes') n WHERE n ->> 'nodeKey' = 'con_wabi';
+    SELECT n ->> 'canonicalConceptId' INTO v_ma_key
+    FROM jsonb_array_elements(v_se_hier -> 'nodes') n WHERE n ->> 'nodeKey' = 'con_ma';
+
+    SELECT n ->> 'canonicalConceptId' INTO v_euler_key
+    FROM jsonb_array_elements((public.get_concept_bank_hierarchy((v_se_imp_2 ->> 'bank_import_id')::uuid)) -> 'nodes') n
+    WHERE n ->> 'nodeKey' = 'tc_euler';
+    ASSERT v_wabi_key IS NOT NULL AND v_ma_key IS NOT NULL AND v_euler_key IS NOT NULL,
+      'SE4 FAILED: Expected stable canonical keys for imported concepts';
+
+    -- SE5: Version v2 of systems-aesthetics supersedes v1; Bob explores cross-bank; Alice reverses v2 -> v1 restored & encounter survives!
+    v_se_imp_v2 := public.import_hierarchical_concept_bank(
+      v_univ.id,
+      'systems-aesthetics',
+      'Systems & Aesthetics Atlas',
+      jsonb_build_array(
+        jsonb_build_object('node_id','root','parent_id','','name','Systems & Aesthetics','type','category'),
+        jsonb_build_object('node_id','con_wabi','parent_id','root','name','Wabi-sabi (侘寂)','type','concept')
+      ),
+      'Temporary v2 to test reversal',
+      'systems-aesthetics-v2.csv'
+    );
+    ASSERT (v_se_imp_v2 ->> 'version_number')::integer = 2, 'SE5 FAILED: Expected version 2';
+
+    -- Bob records a cross-bank encounter pairing Wabi-sabi (bank 1) with Euler Characteristic (bank 2)
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_cross_enc := public.record_shared_encounter(
+      v_univ.id,
+      ARRAY[v_wabi_key, v_euler_key],
+      'random',
+      NULL,
+      'se5_cross_bank_1'
+    );
+    ASSERT (v_cross_enc ->> 'amalgamation_id') IS NOT NULL,
+      'SE5 FAILED: Cross-bank encounter between imported concepts failed!';
+
+    -- Bob CANNOT reverse a bank import
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.reverse_concept_bank_import((v_se_imp_v2 ->> 'bank_import_id')::uuid, 'Unauthorized');
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE5 FAILED: Ordinary participant Bob reversed a bank import!';
+
+    -- Alice reverses v2 -> v1 is restored to active AND Bob's encounter/concepts survive intact!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_se_rev := public.reverse_concept_bank_import(
+      (v_se_imp_v2 ->> 'bank_import_id')::uuid,
+      'Rolling back experimental v2'
+    );
+    ASSERT (v_se_rev ->> 'status') = 'reversed', 'SE5 FAILED: Expected v2 status = reversed';
+    ASSERT (v_se_rev ->> 'restored_bank_import_id')::uuid = (v_se_imp_1 ->> 'bank_import_id')::uuid,
+      'SE5 FAILED: Expected v1 to be restored to active when active v2 is reversed';
+
+    -- SE7: Alice configures a branch-specific exploration badge on Japanese Aesthetics (requires 2 distinct concepts)
+    v_se_badge := public.upsert_branch_badge_config(
+      v_univ.id,
+      (v_se_imp_1 ->> 'bank_import_id')::uuid,
+      'cat_jp',
+      'jp-aesthetics-wanderer',
+      'Japanese Aesthetics Explorer',
+      'Explored 2 distinct concepts in the Japanese Aesthetics branch (exposure, not mastery).',
+      2,
+      1.0,
+      '#34d399',
+      true
+    );
+    ASSERT (v_se_badge ->> 'badge_slug') = 'jp-aesthetics-wanderer', 'SE7 FAILED: Branch badge config failed';
+
+    -- Check Bob's branch coverage: has seen Wabi-sabi (1/2) -> NOT earned yet!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    -- Revisit the SAME Wabi-sabi + Euler pair -> distinct exposure MUST remain 1 (no inflation!)
+    PERFORM public.record_shared_encounter(
+      v_univ.id,
+      ARRAY[v_wabi_key, v_euler_key],
+      'random',
+      NULL,
+      'se7_revisit_same'
+    );
+
+    v_se_cov_1 := public.get_my_branch_coverage_summary(v_univ.id);
+    SELECT
+      (br ->> 'exposedDistinctConcepts')::integer,
+      (br ->> 'versionedTotalConcepts')::integer,
+      ((br -> 'badges' -> 0) ->> 'earned')::boolean
+      INTO v_branch_exposed, v_branch_total, v_badge_earned
+    FROM jsonb_array_elements(v_se_cov_1 -> 'banks') bk,
+         jsonb_array_elements(bk -> 'branches') br
+    WHERE bk ->> 'bankSlug' = 'systems-aesthetics'
+      AND br ->> 'branchNodeKey' = 'cat_jp';
+
+    ASSERT v_branch_exposed = 1 AND v_branch_total = 2,
+      format('SE7 FAILED: Expected 1/2 distinct exposed in cat_jp after revisit, got %s/%s', v_branch_exposed, v_branch_total);
+    ASSERT v_badge_earned = false,
+      'SE7 FAILED: Branch badge must NOT be earned at 1/2 exposure!';
+
+    -- Now Bob encounters Ma (間) -> 2/2 distinct concepts exposed -> branch badge EARNED!
+    PERFORM public.record_shared_encounter(
+      v_univ.id,
+      ARRAY[v_ma_key, v_euler_key],
+      'random',
+      NULL,
+      'se7_second_concept'
+    );
+
+    v_se_cov_2 := public.get_my_branch_coverage_summary(v_univ.id);
+    SELECT
+      (br ->> 'exposedDistinctConcepts')::integer,
+      (br ->> 'versionedTotalConcepts')::integer,
+      ((br -> 'badges' -> 0) ->> 'earned')::boolean
+      INTO v_branch_exposed, v_branch_total, v_badge_earned
+    FROM jsonb_array_elements(v_se_cov_2 -> 'banks') bk,
+         jsonb_array_elements(bk -> 'branches') br
+    WHERE bk ->> 'bankSlug' = 'systems-aesthetics'
+      AND br ->> 'branchNodeKey' = 'cat_jp';
+
+    ASSERT v_branch_exposed = 2 AND v_branch_total = 2,
+      format('SE7 FAILED: Expected 2/2 distinct exposed in cat_jp, got %s/%s', v_branch_exposed, v_branch_total);
+    ASSERT v_badge_earned = true,
+      'SE7 FAILED: Expected branch badge to be earned once 2/2 distinct concepts were exposed!';
+
+    -- SE6: Cross-universe isolation — Outsider C (Charlie) sees ZERO Seed Engine records
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    SELECT count(*) INTO v_count FROM public.concept_bank_imports WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'SE6 FAILED: Outsider C saw concept_bank_imports of another universe!';
+    SELECT count(*) INTO v_count FROM public.concept_bank_nodes WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'SE6 FAILED: Outsider C saw concept_bank_nodes of another universe!';
+    SELECT count(*) INTO v_count FROM public.concept_branch_badge_configs WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'SE6 FAILED: Outsider C saw concept_branch_badge_configs of another universe!';
+
+    v_se_blocked := false;
+    BEGIN
+      PERFORM public.get_my_branch_coverage_summary(v_univ.id);
+    EXCEPTION WHEN OTHERS THEN
+      v_se_blocked := true;
+    END;
+    ASSERT v_se_blocked = true, 'SE6 FAILED: Outsider C accessed get_my_branch_coverage_summary!';
+
+    EXECUTE 'RESET ROLE';
+  END;
+
+  RAISE NOTICE 'ALL MILESTONE 1 + 1.1 + 1.2 + SECURITY S1-S4 + MILESTONE 1.3 SEED ENGINE (SE1-SE7) ASSERTIONS PASSED!';
 END;
 $$;
 

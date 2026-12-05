@@ -3,10 +3,12 @@ import {
   Award,
   BookOpen,
   Compass,
+  FolderTree,
   GitBranch,
   Globe2,
   Layers,
   Orbit,
+  Plus,
   RefreshCw,
   RotateCw,
   Scale,
@@ -14,6 +16,7 @@ import {
   Telescope,
   UserCheck,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import { evaluateParticipationBadges } from "@/modules/badges";
@@ -22,6 +25,11 @@ import type { DisciplineId } from "@/modules/types";
 
 interface PassportViewProps {
   onFocusDiscipline: (discipline: DisciplineId) => void;
+  onTargetBranchAndExplore?: (
+    side: "left" | "right" | "both",
+    targetKey: string,
+    branchLabel: string
+  ) => void;
 }
 
 function renderBadgeEmblem(
@@ -42,9 +50,61 @@ function renderBadgeEmblem(
   }
 }
 
-export function PassportView({ onFocusDiscipline }: PassportViewProps) {
-  const { metrics, badgeProgress, state } = useAmalgamator();
+export function PassportView({
+  onFocusDiscipline,
+  onTargetBranchAndExplore,
+}: PassportViewProps) {
+  const {
+    metrics,
+    badgeProgress,
+    state,
+    branchCoverageSummaries,
+    canImportConceptBanks,
+    saveBranchBadgeConfig,
+    targetOrbWithBranch,
+  } = useAmalgamator();
   const { activeUniverse, universePassport } = useAuthUniverse();
+  const [badgeFormBranch, setBadgeFormBranch] = React.useState<{
+    bankImportId: string;
+    branchNodeKey: string;
+    branchName: string;
+  } | null>(null);
+  const [badgeNameDraft, setBadgeNameDraft] = React.useState("");
+  const [badgeMinCountDraft, setBadgeMinCountDraft] = React.useState("3");
+  const [badgeDescDraft, setBadgeDescDraft] = React.useState("");
+  const [savingBadge, setSavingBadge] = React.useState(false);
+
+  const handleSaveBranchBadge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!badgeFormBranch || !badgeNameDraft.trim()) return;
+    setSavingBadge(true);
+    try {
+      const minCount = Math.max(1, parseInt(badgeMinCountDraft, 10) || 1);
+      await saveBranchBadgeConfig({
+        bankImportId: badgeFormBranch.bankImportId,
+        branchNodeKey: badgeFormBranch.branchNodeKey,
+        badgeSlug: badgeNameDraft.trim(),
+        badgeName: badgeNameDraft.trim(),
+        badgeDescription:
+          badgeDescDraft.trim() ||
+          `Explore ${minCount} distinct concepts in ${badgeFormBranch.branchName}.`,
+        minDistinctConcepts: minCount,
+      });
+      toast.success(
+        `Configured branch exploration badge "${badgeNameDraft.trim()}" for ${badgeFormBranch.branchName}.`
+      );
+      setBadgeFormBranch(null);
+      setBadgeNameDraft("");
+      setBadgeDescDraft("");
+      setBadgeMinCountDraft("3");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save branch badge."
+      );
+    } finally {
+      setSavingBadge(false);
+    }
+  };
 
   const totalLatestEvaluated = Object.values(
     metrics.latestClassificationBreakdown
@@ -524,6 +584,264 @@ export function PassportView({ onFocusDiscipline }: PassportViewProps) {
           </div>
         </section>
       </div>
+
+      {/* Milestone 1.3: Imported Concept-Bank & Hierarchical Branch Exposure */}
+      <section
+        data-testid="passport-branch-coverage"
+        className="celestial-panel rounded-2xl p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-3xl">
+            <div className="flex items-center gap-2">
+              <FolderTree className="h-4 w-4 text-emerald-300" />
+              <span className="font-mono-meta text-xs font-semibold tracking-wider text-emerald-200 uppercase">
+                Seed Engine · Versioned Branch Exposure
+              </span>
+            </div>
+            <h2 className="font-display mt-1 text-xl font-medium text-slate-50">
+              Imported Concept Bank &amp; Branch Coverage
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+              Tracks distinct concept exposure within each imported concept bank
+              and hierarchical branch against versioned concept counts.{" "}
+              <strong className="text-slate-200">
+                Exposure is explicitly not mastery
+              </strong>
+              —encountering or inspecting a concept records exploration breadth,
+              never expertise or correctness.
+            </p>
+          </div>
+        </div>
+
+        {branchCoverageSummaries.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-5 text-xs text-slate-400">
+            No imported hierarchical concept banks are active in this universe
+            yet. Import any CSV hierarchy (including{" "}
+            <strong>The Roget Garden</strong>) from the Concept Bank tab to track
+            versioned branch exposure and configurable branch exploration badges.
+          </div>
+        ) : (
+          <div className="mt-4 space-y-5">
+            {branchCoverageSummaries.map((bank) => {
+              const bankPct = Math.round(bank.coverageRatio * 100);
+              return (
+                <div
+                  key={bank.bankImportId}
+                  data-testid={`passport-bank-${bank.bankSlug}`}
+                  className="rounded-xl border border-slate-700/75 bg-slate-950/65 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-display text-lg font-medium text-slate-100">
+                          {bank.bankName}
+                        </h3>
+                        <span className="font-mono-meta rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-200">
+                          {bank.versionLabel}
+                        </span>
+                      </div>
+                      <div className="font-mono-meta text-[11px] text-slate-400 mt-0.5">
+                        {bank.exposedDistinctConcepts} / {bank.versionedTotalConcepts}{" "}
+                        distinct concepts exposed ({bankPct}%)
+                      </div>
+                    </div>
+                    <div className="w-36">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-emerald-400 transition-all"
+                          style={{ width: `${bankPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {bank.branches.slice(0, 40).map((branch) => {
+                      const pct = Math.round(branch.coverageRatio * 100);
+                      const targetKey = `${bank.bankImportId}::${branch.branchNodeKey}`;
+                      return (
+                        <div
+                          key={`${bank.bankImportId}:${branch.branchNodeKey}`}
+                          data-testid={`passport-branch-${branch.branchNodeKey}`}
+                          className="rounded-xl border border-slate-800 bg-slate-900/55 p-3 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-100 truncate">
+                                {branch.branchName}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {branch.pathLabel}
+                              </div>
+                            </div>
+                            <span className="font-mono-meta text-[11px] text-slate-300 shrink-0">
+                              {branch.exposedDistinctConcepts} /{" "}
+                              {branch.versionedTotalConcepts} ({pct}%)
+                            </span>
+                          </div>
+
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className="h-full rounded-full bg-amber-300 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+
+                          {/* Configurable Branch-Specific Exploration Badges */}
+                          {branch.badges.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {branch.badges.map((b) => (
+                                <span
+                                  key={b.config.id}
+                                  data-testid={`branch-badge-${b.config.badgeSlug}`}
+                                  data-earned={b.earned ? "true" : "false"}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                    b.earned
+                                      ? "border-amber-300/50 bg-amber-300/18 text-amber-100"
+                                      : "border-slate-700 bg-slate-950/70 text-slate-400"
+                                  }`}
+                                  title={`${b.config.badgeDescription} (Exposure milestone: ${b.exposedCount}/${b.config.minDistinctConcepts} distinct concepts — not mastery)`}
+                                >
+                                  <Award className="h-3 w-3" />
+                                  <span>{b.config.badgeName}</span>
+                                  <span className="font-mono-meta">
+                                    {b.earned
+                                      ? "Earned"
+                                      : `${b.exposedCount}/${b.config.minDistinctConcepts}`}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const label = `${bank.bankName}: ${branch.branchName}`;
+                                if (onTargetBranchAndExplore) {
+                                  onTargetBranchAndExplore(
+                                    branch.versionedTotalConcepts >= 2
+                                      ? "both"
+                                      : "left",
+                                    targetKey,
+                                    label
+                                  );
+                                } else {
+                                  targetOrbWithBranch("left", targetKey, label);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300 hover:border-amber-300/45 hover:text-amber-200 cursor-pointer"
+                            >
+                              <Compass className="h-3 w-3" />
+                              Explore Branch
+                            </button>
+
+                            {canImportConceptBanks && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBadgeFormBranch({
+                                    bankImportId: bank.bankImportId,
+                                    branchNodeKey: branch.branchNodeKey,
+                                    branchName: branch.branchName,
+                                  })
+                                }
+                                data-testid={`configure-badge-${branch.branchNodeKey}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 px-2 py-0.5 text-[10px] text-slate-400 hover:border-emerald-400/40 hover:text-emerald-200 cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add Branch Badge
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {bank.branches.length > 40 && (
+                    <div className="text-[11px] text-slate-500">
+                      Showing top 40 hierarchical branches of {bank.branches.length}{" "}
+                      total in {bank.bankName} ({bank.versionLabel}).
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Inline Configurable Branch Exploration Badge Form */}
+        {badgeFormBranch && (
+          <form
+            onSubmit={handleSaveBranchBadge}
+            data-testid="branch-badge-form"
+            className="mt-4 rounded-xl border border-amber-300/35 bg-amber-300/[0.06] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-amber-100">
+                Configure Exploration Badge for &ldquo;{badgeFormBranch.branchName}
+                &rdquo;
+              </div>
+              <button
+                type="button"
+                onClick={() => setBadgeFormBranch(null)}
+                className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-slate-400">Badge Name *</span>
+                <input
+                  type="text"
+                  required
+                  value={badgeNameDraft}
+                  onChange={(e) => setBadgeNameDraft(e.target.value)}
+                  placeholder="e.g., Space Wanderer"
+                  data-testid="branch-badge-name-input"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-300/60 focus:outline-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-slate-400">
+                  Distinct Concepts Threshold *
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={badgeMinCountDraft}
+                  onChange={(e) => setBadgeMinCountDraft(e.target.value)}
+                  data-testid="branch-badge-threshold-input"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-300/60 focus:outline-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-slate-400">Description</span>
+                <input
+                  type="text"
+                  value={badgeDescDraft}
+                  onChange={(e) => setBadgeDescDraft(e.target.value)}
+                  placeholder="Exploration milestone (not mastery)"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-300/60 focus:outline-none"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingBadge}
+                data-testid="branch-badge-save-button"
+                className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45 cursor-pointer"
+              >
+                {savingBadge ? "Saving..." : "Save Branch Badge"}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
     </div>
   );
 }

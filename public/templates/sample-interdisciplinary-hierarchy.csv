@@ -1,0 +1,12 @@
+node_id,parent_id,name,type,definition,source_url,rights,difficulty,source_ref
+atlas_root,,Systems & Aesthetics Atlas,category,"A multi-level sample hierarchy demonstrating UTF-8 Unicode characters, quoted commas, and cross-bank concept reuse.",https://example.org/systems-atlas,CC0-1.0,foundational,Atlas v1
+branch_physics,atlas_root,Wave & Field Phenomena,category,"Oscillatory, acoustic, and thermodynamic structures across scales.",https://example.org/systems-atlas/waves,CC0-1.0,,Unit I
+branch_acoustics,branch_physics,Acoustics & Harmonics,category,"Standing waves, overtones, and resonant chambers.",https://example.org/systems-atlas/acoustics,CC0-1.0,,Unit I.1
+con_resonance_shared,branch_acoustics,Resonance,concept,"Shared canonical concept example: matches existing Seed Bank 'Resonance' without overwriting its canonical definition.",https://en.wikipedia.org/wiki/Resonance,CC0-1.0,foundational,Unit I.1.1
+con_chladni,branch_acoustics,Chladni Figures,concept,"Nodal geometric patterns revealed when fine sand settles on a vibrating plate (Ernst Chladni, 1787).",https://en.wikipedia.org/wiki/Ernst_Chladni#Chladni_figures,CC-BY-SA-4.0,intermediate,Unit I.1.2
+branch_aesthetics,atlas_root,Aesthetics & Perception,category,"Cross-cultural concepts of beauty, proportion, and transient form.",https://example.org/systems-atlas/aesthetics,CC0-1.0,,Unit II
+branch_japanese,branch_aesthetics,Japanese Aesthetic Concepts,category,"Contemplative principles emphasizing impermanence, interval, and patina.",https://example.org/systems-atlas/japanese,CC0-1.0,,Unit II.1
+con_wabi_sabi,branch_japanese,Wabi-sabi (侘寂),concept,"Worldview centered on accepting transience, asymmetry, and quiet imperfection.",https://en.wikipedia.org/wiki/Wabi-sabi,CC-BY-SA-4.0,intermediate,Unit II.1.1
+con_ma,branch_japanese,Ma (間),concept,"Meaningful negative space, pause, or interval between notes, walls, or thoughts.",https://en.wikipedia.org/wiki/Ma_(negative_space),CC-BY-SA-4.0,advanced,Unit II.1.2
+branch_mathematics,atlas_root,Mathematical Structures,category,"Abstract invariants, topology, and symmetry.",https://example.org/systems-atlas/math,CC0-1.0,,Unit III
+con_euler_char,branch_mathematics,Euler Characteristic (χ),concept,"Topological invariant χ = V − E + F characterizing a space's shape regardless of bending.",https://en.wikipedia.org/wiki/Euler_characteristic,CC-BY-SA-4.0,graduate,Unit III.1

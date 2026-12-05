@@ -131,13 +131,13 @@ export function ObservatoryHeader({
                 Amalgamator
               </span>
               <span className="font-mono-meta rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wider text-amber-200 uppercase">
-                M1.2
+                M1.3
               </span>
             </div>
             <p className="hidden whitespace-nowrap text-[11px] text-slate-400 sm:block">
               {activeUniverse
-                ? `The Buzz and the Birth · ${activeUniverse.name}`
-                : "The Buzz and the Birth · Living Observatory"}
+                ? `The Seed Engine · ${activeUniverse.name}`
+                : "The Seed Engine · Living Observatory"}
             </p>
           </div>
         </button>
