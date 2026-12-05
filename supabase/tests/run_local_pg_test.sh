@@ -57,5 +57,8 @@ sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/mig
 # Simulate pre-hardening raw publication of activity_events so Migration 0005 proves it removes it
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "ALTER PUBLICATION supabase_realtime ADD TABLE public.activity_events;"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612050005_m1_2_buzz_and_birth.sql"
+sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612060006_m1_3_seed_engine.sql"
+# Prove Migration 0006 is strictly idempotent on re-run
+sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612060006_m1_3_seed_engine.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/seed/seed_bank_v1.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/tests/rls_and_acceptance.sql"

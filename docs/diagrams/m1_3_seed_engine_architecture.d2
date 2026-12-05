@@ -1,0 +1,48 @@
+direction: down
+
+sheets: "1. Google Sheets & External Public-Domain CSVs" {
+  style.fill: "#eef2ff"
+  style.stroke: "#4338ca"
+  style.font-color: "#0f172a"
+  csv: "User / Curator CSV Export\nnode_id, parent_id, name, type\n+ optional metadata (UTF-8 / Unicode)"
+  roget: "The Roget Garden (1911 Public Domain)\nExternal CSV (Never Hardcoded)\n1,184 nodes · 6 Classes · #1–#1000"
+}
+
+seed_engine: "2. Universal Seed Engine Client (src/modules/seed-engine/)" {
+  style.fill: "#f0f9ff"
+  style.stroke: "#0284c7"
+  style.font-color: "#0f172a"
+  parser: "RFC 4180 CSV Parser\nUTF-8 BOM · Quotes · SHA-256"
+  validator: "Structural Validator\nMissing Parents · Cycles · Dup IDs\nUnsafe URLs · Depth <= 64"
+  preview: "Complete Hierarchy Preview\n+ Duplicate / Canonical Reuse Panel"
+  parser -> validator -> preview
+}
+
+db: "3. Supabase PostgreSQL 16 — Additive Migration 0006 (RLS + SECURITY DEFINER RPCs)" {
+  style.fill: "#ecfdf5"
+  style.stroke: "#059669"
+  style.font-color: "#0f172a"
+  imports: "concept_bank_imports\nVersioned · SHA-256 · Reversible"
+  nodes: "concept_bank_nodes\nArbitrary Depth Tree & Paths"
+  closure: "concept_bank_branch_concepts\nExact Versioned Branch Membership"
+  canonical: "concepts (Canonical Table)\nNon-Overwriting Cross-Bank Reuse"
+  badges: "concept_branch_badge_configs\nConfigurable Branch Exposure Badges"
+  imports -> nodes -> closure
+  nodes -> canonical: "Reuse or Create\n(Never Overwrite)"
+  imports -> badges
+}
+
+experience: "4. Observatory Exploration & Intellectual Passport" {
+  style.fill: "#faf5ff"
+  style.stroke: "#7c3aed"
+  style.font-color: "#0f172a"
+  compass: "Exploration Compass\nLeft & Right Orb Branch Selectors\nWithin · Cross-Branch · Cross-Bank"
+  passport: "Intellectual Passport\nVersioned Distinct Concept Exposure\n(Explicitly != Mastery)"
+}
+
+sheets.csv -> seed_engine.parser: "Upload CSV"
+sheets.roget -> seed_engine.parser: "Same Universal Importer"
+seed_engine.preview -> db.imports: "Confirm Transactional Import (Authorized)"
+db.closure -> experience.compass: "Branch Concept Pools"
+db.closure -> experience.passport: "Distinct Exposure / Versioned Total"
+db.badges -> experience.passport: "Evaluate Branch Badges"

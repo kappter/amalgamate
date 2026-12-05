@@ -1,0 +1,5 @@
+node_id,parent_id,name,type,definition,source_url,rights,difficulty,source_ref
+root_atlas,,My Concept Atlas,category,Root branch for an imported conceptual hierarchy.,https://example.org/atlas,CC0-1.0 / Public Domain,,Atlas Root
+cat_foundations,root_atlas,Foundational Ideas,category,Core principles and organizing concepts.,https://example.org/atlas,CC0-1.0 / Public Domain,,Chapter 1
+con_emergence,cat_foundations,Emergence,concept,"Complex macroscopic properties arising from simple local interactions among simpler parts.",https://en.wikipedia.org/wiki/Emergence,CC-BY-SA-4.0,foundational,Chapter 1.1
+con_resonance,cat_foundations,Resonance,concept,"Amplified oscillation occurring when a driving frequency matches a system's natural frequency.",https://en.wikipedia.org/wiki/Resonance,CC-BY-SA-4.0,foundational,Chapter 1.2

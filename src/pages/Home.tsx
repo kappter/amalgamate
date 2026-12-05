@@ -37,6 +37,7 @@ import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import {
   getDisciplineMeta,
 } from "@/modules/concept-banks";
+import { resolveBranchConceptIdSet } from "@/modules/seed-engine";
 import {
   classifyStageSwipe,
   reduceDrawerState,
@@ -113,6 +114,9 @@ export default function Home() {
     setLocalProposedName,
     clearLocalProposedName,
     selectEncounter,
+    activeImportedConceptBanks,
+    branchTargetOptions,
+    targetOrbWithBranch,
   } = useAmalgamator();
 
   const {
@@ -377,8 +381,20 @@ export default function Home() {
   };
 
   const handleFocusFromSubView = (discipline: DisciplineId) => {
-    setLeftTarget({ discipline, level: "any", locked: false });
-    setRightTarget({ discipline: "any", level: "any", locked: false });
+    setLeftTarget({
+      discipline,
+      level: "any",
+      locked: false,
+      branchTargetKey: null,
+      branchLabel: null,
+    });
+    setRightTarget({
+      discipline: "any",
+      level: "any",
+      locked: false,
+      branchTargetKey: null,
+      branchLabel: null,
+    });
     const version = startFocusEncounter(discipline, true);
     activeVisitKeyRef.current = `focus_${version.id}`;
     setSelectedConceptId(version.constituents[0]?.conceptId ?? null);
@@ -386,6 +402,25 @@ export default function Home() {
     dispatchDrawer({ type: "close" });
     toast.success(
       `Targeting ${getDisciplineMeta(discipline).label} on the left side.`
+    );
+  };
+
+  const branchConceptResolver = useMemo(
+    () => (key: string) =>
+      resolveBranchConceptIdSet(activeImportedConceptBanks, key),
+    [activeImportedConceptBanks]
+  );
+
+  const handleTargetBranchAndExplore = (
+    side: "left" | "right" | "both",
+    targetKey: string,
+    branchLabel: string
+  ) => {
+    targetOrbWithBranch(side, targetKey, branchLabel);
+    setActiveTab("encounter");
+    dispatchDrawer({ type: "close" });
+    toast.success(
+      `Set ${side === "both" ? "both orbs" : `${side} orb`} to ${branchLabel}. Press Explore to draw from this branch.`
     );
   };
 
@@ -908,6 +943,8 @@ export default function Home() {
                 currentConcepts={currentConcepts}
                 leftTarget={leftTarget}
                 rightTarget={rightTarget}
+                branchTargetOptions={branchTargetOptions}
+                branchConceptResolver={branchConceptResolver}
                 onChangeLeftTarget={setLeftTarget}
                 onChangeRightTarget={setRightTarget}
                 onToggleLeftLock={toggleLeftLock}
@@ -1261,11 +1298,17 @@ export default function Home() {
         )}
 
         {activeTab === "passport" && (
-          <PassportView onFocusDiscipline={(d) => handleFocusFromSubView(d)} />
+          <PassportView
+            onFocusDiscipline={(d) => handleFocusFromSubView(d)}
+            onTargetBranchAndExplore={handleTargetBranchAndExplore}
+          />
         )}
 
         {activeTab === "bank" && (
-          <ConceptBankView onFocusDiscipline={(d) => handleFocusFromSubView(d)} />
+          <ConceptBankView
+            onFocusDiscipline={(d) => handleFocusFromSubView(d)}
+            onTargetBranchAndExplore={handleTargetBranchAndExplore}
+          />
         )}
 
         {activeTab === "demo" && (
@@ -1282,7 +1325,7 @@ export default function Home() {
             journey.
           </p>
           <p className="font-mono-meta text-[11px] text-slate-500">
-            Amalgamator M1.2 · The Buzz and the Birth ·{" "}
+            Amalgamator M1.3 · The Seed Engine ·{" "}
             {activeUniverse
               ? `Shared Universe: ${activeUniverse.name}`
               : "Local Browser Universe"}

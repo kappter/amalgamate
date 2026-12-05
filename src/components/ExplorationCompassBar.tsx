@@ -18,10 +18,12 @@ import {
   filterConceptsForSide,
   formatSideTargetSummary,
   TARGET_LEVEL_OPTIONS,
+  type BranchConceptResolver,
   type CompassAction,
   type SideTargetConfig,
   type TargetLevelFilter,
 } from "@/modules/exploration";
+import type { BranchTargetOption } from "@/modules/seed-engine";
 import type { Concept, DisciplineId } from "@/modules/types";
 
 interface ExplorationCompassBarProps {
@@ -29,6 +31,8 @@ interface ExplorationCompassBarProps {
   currentConcepts: readonly Concept[];
   leftTarget: SideTargetConfig;
   rightTarget: SideTargetConfig;
+  branchTargetOptions?: readonly BranchTargetOption[];
+  branchConceptResolver?: BranchConceptResolver;
   onChangeLeftTarget: (next: SideTargetConfig) => void;
   onChangeRightTarget: (next: SideTargetConfig) => void;
   onToggleLeftLock: () => void;
@@ -45,6 +49,8 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
   currentConcepts,
   leftTarget,
   rightTarget,
+  branchTargetOptions = [],
+  branchConceptResolver,
   onChangeLeftTarget,
   onChangeRightTarget,
   onToggleLeftLock,
@@ -58,21 +64,46 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
   const [targetingExpanded, setTargetingExpanded] = useState(false);
 
   const leftPoolCount = useMemo(
-    () => filterConceptsForSide(allConcepts, leftTarget).totalMatchingConstraints,
-    [allConcepts, leftTarget]
+    () =>
+      filterConceptsForSide(
+        allConcepts,
+        leftTarget,
+        new Set(),
+        branchConceptResolver
+      ).totalMatchingConstraints,
+    [allConcepts, leftTarget, branchConceptResolver]
   );
   const rightPoolCount = useMemo(
-    () => filterConceptsForSide(allConcepts, rightTarget).totalMatchingConstraints,
-    [allConcepts, rightTarget]
+    () =>
+      filterConceptsForSide(
+        allConcepts,
+        rightTarget,
+        new Set(),
+        branchConceptResolver
+      ).totalMatchingConstraints,
+    [allConcepts, rightTarget, branchConceptResolver]
   );
+
+  const groupedBranchesByBank = useMemo(() => {
+    const groups = new Map<string, BranchTargetOption[]>();
+    for (const opt of branchTargetOptions) {
+      const label = `${opt.bankName} (${opt.versionLabel})`;
+      const list = groups.get(label) ?? [];
+      list.push(opt);
+      groups.set(label, list);
+    }
+    return Array.from(groups.entries());
+  }, [branchTargetOptions]);
 
   const hasActiveConstraints =
     leftTarget.discipline !== "any" ||
     leftTarget.level !== "any" ||
     leftTarget.locked ||
+    Boolean(leftTarget.branchTargetKey) ||
     rightTarget.discipline !== "any" ||
     rightTarget.level !== "any" ||
-    rightTarget.locked;
+    rightTarget.locked ||
+    Boolean(rightTarget.branchTargetKey);
 
   const leftConcept = currentConcepts[0];
   const rightConcept = currentConcepts[1];
@@ -359,6 +390,8 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                         onChangeLeftTarget({
                           ...leftTarget,
                           discipline: e.target.value as DisciplineId | "any",
+                          branchTargetKey: null,
+                          branchLabel: null,
                         })
                       }
                       className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400/50"
@@ -395,6 +428,47 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                     </select>
                   </label>
                 </div>
+
+                {groupedBranchesByBank.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-amber-300/80">
+                      Imported Bank / Branch (Seed Engine)
+                    </span>
+                    <select
+                      aria-label="Left orb imported branch"
+                      data-testid="left-branch-select"
+                      value={leftTarget.branchTargetKey ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value || null;
+                        const match = branchTargetOptions.find(
+                          (o) => o.targetKey === val
+                        );
+                        onChangeLeftTarget({
+                          ...leftTarget,
+                          discipline: val ? "any" : leftTarget.discipline,
+                          branchTargetKey: val,
+                          branchLabel: match
+                            ? `${match.bankName}: ${match.branchName}`
+                            : null,
+                        });
+                      }}
+                      className="w-full rounded-lg border border-amber-400/30 bg-slate-950/95 px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400/60"
+                    >
+                      <option value="">None (Use Discipline Filter)</option>
+                      {groupedBranchesByBank.map(([bankLabel, opts]) => (
+                        <optgroup key={bankLabel} label={bankLabel}>
+                          {opts.map((opt) => (
+                            <option key={opt.targetKey} value={opt.targetKey}>
+                              {opt.depth >= 0
+                                ? `${"— ".repeat(Math.min(opt.depth, 5))}${opt.branchName} (${opt.conceptCount})`
+                                : `${opt.branchName} (${opt.conceptCount})`}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
                 <div className="flex items-center justify-between text-[11px]">
                   <span
@@ -462,6 +536,8 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                         onChangeRightTarget({
                           ...rightTarget,
                           discipline: e.target.value as DisciplineId | "any",
+                          branchTargetKey: null,
+                          branchLabel: null,
                         })
                       }
                       className="w-full rounded-lg border border-slate-700 bg-slate-950/90 px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400/50"
@@ -498,6 +574,47 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                     </select>
                   </label>
                 </div>
+
+                {groupedBranchesByBank.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-amber-300/80">
+                      Imported Bank / Branch (Seed Engine)
+                    </span>
+                    <select
+                      aria-label="Right orb imported branch"
+                      data-testid="right-branch-select"
+                      value={rightTarget.branchTargetKey ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value || null;
+                        const match = branchTargetOptions.find(
+                          (o) => o.targetKey === val
+                        );
+                        onChangeRightTarget({
+                          ...rightTarget,
+                          discipline: val ? "any" : rightTarget.discipline,
+                          branchTargetKey: val,
+                          branchLabel: match
+                            ? `${match.bankName}: ${match.branchName}`
+                            : null,
+                        });
+                      }}
+                      className="w-full rounded-lg border border-amber-400/30 bg-slate-950/95 px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400/60"
+                    >
+                      <option value="">None (Use Discipline Filter)</option>
+                      {groupedBranchesByBank.map(([bankLabel, opts]) => (
+                        <optgroup key={bankLabel} label={bankLabel}>
+                          {opts.map((opt) => (
+                            <option key={opt.targetKey} value={opt.targetKey}>
+                              {opt.depth >= 0
+                                ? `${"— ".repeat(Math.min(opt.depth, 5))}${opt.branchName} (${opt.conceptCount})`
+                                : `${opt.branchName} (${opt.conceptCount})`}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
                 <div className="flex items-center justify-between text-[11px]">
                   <span
