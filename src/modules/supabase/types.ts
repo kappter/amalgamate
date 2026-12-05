@@ -6,6 +6,7 @@ import type {
   EvidenceVerificationStatus,
   ProposedNextAction,
 } from "../types";
+import type { AcousticCue } from "../audio/acousticSignatures";
 
 export type ParticipationState =
   | "local_only"
@@ -169,7 +170,7 @@ export interface SharedEvidenceCollection {
 export interface SharedActivityItem {
   id: string;
   universeId: string;
-  actorUserId: string;
+  actorUserId: string | null;
   actorDisplayName?: string;
   targetUserId: string | null;
   eventType: string;
@@ -177,9 +178,161 @@ export interface SharedActivityItem {
   amalgamationVersionId: string | null;
   canonicalConceptKey: string | null;
   summary: string;
-  isImported: boolean;
+  soundCue?: AcousticCue;
+  callerHasEvaluated?: boolean;
+  targetMasked?: boolean;
+  isImported?: boolean;
   serverRecordedAt: string;
   isRead: boolean;
+}
+
+// ============================================================================
+// Milestone 1.2: The Buzz and the Birth Types (B01 - B08)
+// ============================================================================
+
+export type ContentReportReason =
+  | "harassment"
+  | "spam"
+  | "vulgarity_abuse"
+  | "off_topic_disruption"
+  | "other";
+
+export type ModerationTargetType = "comment" | "proposed_name";
+
+export interface SharedProposedName {
+  id: string;
+  proposerUserId: string;
+  proposerDisplayName: string;
+  proposedName: string;
+  rationale: string | null;
+  status: "proposed" | "accepted" | "rejected" | "withdrawn";
+  moderationStatus: "visible" | "quarantined";
+  quarantineReason?: string | null;
+  serverRecordedAt: string;
+  reportCount?: number;
+}
+
+export interface SharedAmalgamationComment {
+  id: string;
+  authorUserId: string;
+  authorDisplayName: string;
+  body: string;
+  moderationStatus: "visible" | "quarantined";
+  quarantineReason?: string | null;
+  serverRecordedAt: string;
+  reportCount?: number;
+}
+
+export interface UniverseGovernanceConfig {
+  minDistinctParticipants: number;
+  minPotentialRecognizers: number;
+  minPotentialRatio: number;
+  requireExplicitAdminApproval: boolean;
+  policyLabel: string;
+}
+
+export interface IndependentConvergenceMetrics {
+  rawEncounters: number;
+  distinctParticipants: number;
+  initialIndependentEvaluations: number;
+  subsequentRevisions: number;
+  distinctPotentialRecognizers: number;
+  blindInitialPotentialRecognizers: number;
+  reviewReady: boolean;
+  governanceConfig: UniverseGovernanceConfig;
+}
+
+export interface SharedConceptualBirthRecord {
+  id: string;
+  bornConceptId: string;
+  bornConceptStableKey: string;
+  acceptedNameId: string | null;
+  acceptedName: string;
+  definition: string;
+  disciplineId: string;
+  distinctRecognizersCount: number;
+  distinctParticipantsCount: number;
+  governanceDecisionNote: string;
+  approvedBy: string;
+  approvedByName: string;
+  birthRecordedAt: string;
+  provenanceSnapshot: Record<string, unknown>;
+}
+
+export interface SharedAmalgamationBuzzDetail {
+  amalgamationId: string;
+  universeId: string;
+  canonicalConceptKey: string;
+  unlocked: boolean;
+  canModerate: boolean;
+  canApproveBirth: boolean;
+  rawEncounters: number;
+  distinctParticipants: number;
+  convergence: IndependentConvergenceMetrics | null;
+  myProposedNames: SharedProposedName[];
+  proposedNames: SharedProposedName[];
+  comments: SharedAmalgamationComment[];
+  birth: SharedConceptualBirthRecord | null;
+}
+
+export interface SharedResolvedAmalgamation {
+  amalgamationId: string;
+  universeId: string;
+  rootCanonicalKey: string;
+  versionId: string;
+  versionNumber: number;
+  canonicalConceptKey: string;
+  mode: EncounterMode;
+  focusDisciplineId: string | null;
+  serverRecordedAt: string;
+  hasEvaluated: boolean;
+  constituents: Array<{
+    conceptId: string;
+    stableKey: string;
+    disciplineId: string;
+    universeId: string | null;
+    isUserProposed: boolean;
+    name: string;
+    subtopic: string;
+    definition: string;
+    difficulty: string;
+    role: string | null;
+    positionIndex: number;
+  }>;
+}
+
+export interface UniverseBornConceptItem {
+  id: string;
+  stableKey: string;
+  disciplineId: string;
+  name: string;
+  subtopic: string;
+  definition: string;
+  difficulty: string;
+  isBornConcept: boolean;
+  originAmalgamationId: string | null;
+  originCanonicalKey: string | null;
+  birthRecordedAt: string | null;
+  createdAt: string;
+}
+
+export interface ModerationAuditEntry {
+  id: string;
+  actorUserId: string;
+  actorDisplayName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  metadata: Record<string, unknown>;
+  serverRecordedAt: string;
+}
+
+export interface HeartbeatBatchResult {
+  universeId: string;
+  events: SharedActivityItem[];
+  unreadCount: number;
+  latestServerTs: string | null;
 }
 
 export interface SharedLineageVersionItem {

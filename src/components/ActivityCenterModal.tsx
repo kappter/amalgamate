@@ -6,10 +6,18 @@ import {
   Orbit,
   RefreshCw,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
+import {
+  ACOUSTIC_CUE_DESCRIPTORS,
+  playAcousticSignature,
+  type AcousticCue,
+} from "@/modules/audio/acousticSignatures";
+import type { SharedActivityItem } from "@/modules/supabase/types";
 import type { Concept } from "@/modules/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +26,7 @@ interface ActivityCenterModalProps {
   onClose: () => void;
   catalog: Map<string, Concept>;
   onEncounterConcepts: (conceptIds: string[]) => void;
+  onOpenActivityEvent?: (event: SharedActivityItem) => void;
 }
 
 function formatDateTime(iso: string): string {
@@ -38,6 +47,7 @@ export function ActivityCenterModal({
   onClose,
   catalog,
   onEncounterConcepts,
+  onOpenActivityEvent,
 }: ActivityCenterModalProps) {
   const {
     user,
@@ -45,6 +55,9 @@ export function ActivityCenterModal({
     activityEvents,
     unreadActivityCount,
     sharedLineage,
+    heartbeatStatus,
+    audioEnabled,
+    toggleAudioEnabled,
     refreshActivityAndLineage,
     markEventsRead,
     markAllActivityRead,
@@ -91,6 +104,18 @@ export function ActivityCenterModal({
     onClose();
   };
 
+  const handlePreviewTone = async (cue: Exclude<AcousticCue, "silent">) => {
+    const played = await playAcousticSignature(cue, {
+      enabled: true,
+      forcePreview: true,
+    });
+    if (!played) {
+      toast.info(
+        "Web Audio synthesis is unavailable in this browser; visual cues remain active."
+      );
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -125,8 +150,8 @@ export function ActivityCenterModal({
               </h2>
               <p className="text-xs text-slate-400">
                 {activeUniverse
-                  ? `Genuine shared activity in "${activeUniverse.name}". Judgments stay hidden until you evaluate independently.`
-                  : "Enter a shared universe to see genuine collaborator activity."}
+                  ? `Genuine shared activity in "${activeUniverse.name}" (${heartbeatStatus === "live" ? "Realtime live" : "10s heartbeat"}). Judgments stay hidden until you evaluate independently.`
+                  : "Enter a shared universe to see genuine collaborator activity, or configure optional acoustic cues below."}
               </p>
             </div>
           </div>
@@ -159,6 +184,61 @@ export function ActivityCenterModal({
         </div>
 
         {/* Sub-tabs */}
+        {/* Workstream B03: Acoustic Signatures Strip (Default OFF, Visual Equivalents Always Active) */}
+        <div className="mt-3 rounded-xl border border-slate-400/14 bg-slate-950/65 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {audioEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-amber-300" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              <span className="font-medium text-slate-200">
+                Acoustic Discovery Signatures
+              </span>
+              <span className="font-mono-meta rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400">
+                {audioEnabled ? "ON" : "OFF (default)"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                toggleAudioEnabled().catch(() => {});
+              }}
+              className={cn(
+                "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                audioEnabled
+                  ? "border-amber-300/45 bg-amber-300/14 text-amber-100"
+                  : "border-slate-400/20 bg-slate-900 text-slate-300 hover:text-slate-100"
+              )}
+            >
+              {audioEnabled ? "Mute audio" : "Enable subtle tones"}
+            </button>
+          </div>
+          <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
+            {(["recognition", "convergence", "birth"] as const).map((cue) => (
+              <button
+                key={cue}
+                type="button"
+                onClick={() => handlePreviewTone(cue)}
+                className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-400/14 bg-slate-900/70 px-2.5 py-1.5 text-left transition-colors hover:border-amber-300/35 hover:bg-slate-900"
+              >
+                <span className="min-w-0">
+                  <span className="block font-medium text-slate-200">
+                    {ACOUSTIC_CUE_DESCRIPTORS[cue].label}
+                  </span>
+                  <span className="block truncate text-[10px] text-slate-400">
+                    {ACOUSTIC_CUE_DESCRIPTORS[cue].visualBadgeText}
+                  </span>
+                </span>
+                <span className="font-mono-meta shrink-0 text-[10px] text-amber-200">
+                  Preview
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         {activeUniverse && (
           <div className="mt-4 flex gap-1.5 rounded-xl border border-slate-400/15 bg-slate-950/75 p-1 text-xs">
             <button
@@ -240,6 +320,21 @@ export function ActivityCenterModal({
                                 Imported history
                               </span>
                             )}
+                            {ev.eventType === "conceptual_birth" && (
+                              <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.2 text-[10px] font-medium text-emerald-200">
+                                Conceptual Birth
+                              </span>
+                            )}
+                            {ev.eventType === "convergence_reached" && (
+                              <span className="rounded-full border border-sky-400/40 bg-sky-400/15 px-2 py-0.2 text-[10px] font-medium text-sky-200">
+                                Independent Convergence
+                              </span>
+                            )}
+                            {ev.targetMasked && (
+                              <span className="rounded-full border border-slate-400/25 bg-slate-900/90 px-2 py-0.2 text-[10px] text-slate-400">
+                                Target concealed until evaluated
+                              </span>
+                            )}
                           </div>
                           {ev.canonicalConceptKey && (
                             <div className="text-slate-300">
@@ -253,15 +348,21 @@ export function ActivityCenterModal({
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                        {ev.canonicalConceptKey && (
+                        {(ev.amalgamationId || ev.canonicalConceptKey) && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              if (onOpenActivityEvent) {
+                                markEventsRead([ev.id]).catch(() => {});
+                                onOpenActivityEvent(ev);
+                                onClose();
+                                return;
+                              }
                               handleOpenConfiguration(
                                 ev.canonicalConceptKey,
                                 ev.id
-                              )
-                            }
+                              );
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-400/12 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-400/22"
                           >
                             <Orbit className="h-3 w-3" />

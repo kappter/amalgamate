@@ -37,6 +37,15 @@ interface OrbitalStageProps {
   immersive?: boolean;
   /** Optional compact Activity Strip rendered along the bottom of the stage (D05 / Workstream F) */
   activityStrip?: React.ReactNode;
+  /**
+   * Workstream B05: Proposed or accepted concept name — the SOLE additional
+   * conceptual content permitted within the live contemplation canvas.
+   * Never displays percentages, rankings, comments, or admin controls.
+   */
+  canvasConceptName?: {
+    name: string;
+    status: "proposed" | "born";
+  } | null;
 }
 
 // Deterministic subtle background starfield coordinates
@@ -72,6 +81,7 @@ export function OrbitalStage({
   readOnlyDemo = false,
   immersive = false,
   activityStrip,
+  canvasConceptName = null,
 }: OrbitalStageProps) {
   const { reducedMotion, toggleReducedMotion } = useMotion();
   const [viewMode, setViewMode] = useState<"orbital" | "structured">("orbital");
@@ -442,6 +452,27 @@ export function OrbitalStage({
           >
             <div className="animate-dance-halo h-3.5 w-3.5 rounded-full border border-amber-300/30 bg-amber-300/12 shadow-[0_0_28px_rgba(229,181,103,0.45)]" />
           </div>
+
+          {/* Workstream B05: Proposed or Accepted Name Crest — sole additional conceptual content on the live canvas */}
+          {canvasConceptName && (
+            <div
+              data-canvas-proposed-name="true"
+              className="pointer-events-none absolute top-3.5 right-4 left-4 z-20 flex justify-center"
+            >
+              <div
+                className={cn(
+                  "max-w-md rounded-full border px-4 py-1 text-center backdrop-blur-md",
+                  canvasConceptName.status === "born"
+                    ? "border-emerald-300/45 bg-emerald-950/55 text-emerald-100 shadow-[0_0_24px_-6px_rgba(52,211,153,0.5)]"
+                    : "border-amber-300/35 bg-slate-950/60 text-amber-100 shadow-[0_0_24px_-6px_rgba(229,181,103,0.4)]"
+                )}
+              >
+                <span className="font-display text-sm font-medium tracking-wide sm:text-base">
+                  {canvasConceptName.name}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Organic, Luminous, Morphing Conceptual Orbs */}
           {bodies.map(({ constituent, concept, isAdded, frame }) => {

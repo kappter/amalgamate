@@ -12,10 +12,16 @@ import { validateEvidenceDraft } from "../evidence/urlSecurity";
 import { getSupabaseClient } from "./client";
 import type {
   AuthUserSummary,
+  ContentReportReason,
+  HeartbeatBatchResult,
   JoinUniverseResult,
   LocalMigrationPayload,
   LocalMigrationReceipt,
+  ModerationAuditEntry,
+  ModerationTargetType,
   SharedActivityItem,
+  SharedAmalgamationBuzzDetail,
+  SharedAmalgamationComment,
   SharedBranchReceipt,
   SharedBuzzSummary,
   SharedConceptionNoteKind,
@@ -24,8 +30,11 @@ import type {
   SharedEvidenceCollection,
   SharedExistenceEvidence,
   SharedLineageVersionItem,
+  SharedProposedName,
+  SharedResolvedAmalgamation,
   SharedUniverse,
   SignUpResult,
+  UniverseBornConceptItem,
   UniverseInvitationResult,
   UniversePassportSummary,
   UniverseRole,
@@ -670,48 +679,13 @@ export async function getCanonicalBuzzSummary(
 
 export async function listUniverseActivity(
   universeId: string,
-  currentUserId: string
+  _currentUserId: string
 ): Promise<SharedActivityItem[]> {
-  const client = requireClient();
-  const [{ data: events, error: evErr }, { data: reads, error: rdErr }] =
-    await Promise.all([
-      client
-        .from("activity_events")
-        .select(
-          "id, universe_id, actor_user_id, target_user_id, event_type, amalgamation_id, amalgamation_version_id, canonical_concept_key, summary, is_imported, server_recorded_at"
-        )
-        .eq("universe_id", universeId)
-        .order("server_recorded_at", { ascending: false })
-        .limit(60),
-      client
-        .from("notification_read_states")
-        .select("activity_event_id")
-        .eq("universe_id", universeId)
-        .eq("user_id", currentUserId),
-    ]);
-
-  if (evErr) throw new Error(evErr.message);
-  if (rdErr) throw new Error(rdErr.message);
-
-  const readSet = new Set(
-    (reads ?? []).map((r) => r.activity_event_id as string)
-  );
-
-  return (events ?? []).map((ev) => ({
-    id: ev.id as string,
-    universeId: ev.universe_id as string,
-    actorUserId: ev.actor_user_id as string,
-    targetUserId: (ev.target_user_id as string | null) ?? null,
-    eventType: ev.event_type as string,
-    amalgamationId: (ev.amalgamation_id as string | null) ?? null,
-    amalgamationVersionId: (ev.amalgamation_version_id as string | null) ?? null,
-    canonicalConceptKey: (ev.canonical_concept_key as string | null) ?? null,
-    summary: (ev.summary as string) ?? "",
-    isImported: Boolean(ev.is_imported),
-    serverRecordedAt: ev.server_recorded_at as string,
-    isRead:
-      ev.actor_user_id === currentUserId || readSet.has(ev.id as string),
-  }));
+  // Direct reads on public.activity_events are revoked at the database layer in
+  // Migration 0005 to preserve epistemic independence. Always route through the
+  // caller-filtered SECURITY DEFINER RPC get_universe_activity_since.
+  const batch = await getUniverseActivitySince(universeId, null, 60);
+  return batch?.events ?? [];
 }
 
 export async function markActivityEventsRead(
@@ -1043,4 +1017,625 @@ export async function getMyUniversePassportSummary(
         }))
       : [],
   };
+}
+
+// ============================================================================
+// Milestone 1.2: The Buzz and the Birth (B01 - B08)
+// ============================================================================
+
+function isMissingMigration0005Error(message: string): boolean {
+  return /does not exist|schema cache|could not find the function/i.test(message);
+}
+
+export async function getUniverseActivitySince(
+  universeId: string,
+  sinceTs?: string | null,
+  limit = 50
+): Promise<HeartbeatBatchResult | null> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_universe_activity_since", {
+    p_universe_id: universeId,
+    p_since_ts: sinceTs ?? null,
+    p_limit: limit,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return null;
+    throw new Error(error.message);
+  }
+  if (!data) return null;
+  const raw = data as {
+    universe_id: string;
+    events?: Array<{
+      id: string;
+      universe_id: string;
+      actor_user_id: string | null;
+      actor_display_name?: string;
+      target_user_id: string | null;
+      event_type: string;
+      amalgamation_id: string | null;
+      amalgamation_version_id: string | null;
+      canonical_concept_key: string | null;
+      summary: string;
+      sound_cue?: "silent" | "recognition" | "convergence" | "birth";
+      caller_has_evaluated?: boolean;
+      target_masked?: boolean;
+      is_read: boolean;
+      server_recorded_at: string;
+    }>;
+    unread_count?: number;
+    latest_server_ts?: string | null;
+  };
+  return {
+    universeId: raw.universe_id,
+    events: Array.isArray(raw.events)
+      ? raw.events.map((e) => ({
+          id: e.id,
+          universeId: e.universe_id,
+          actorUserId: e.actor_user_id ?? null,
+          actorDisplayName: e.actor_display_name || "Explorer",
+          targetUserId: e.target_user_id ?? null,
+          eventType: e.event_type,
+          amalgamationId: e.amalgamation_id ?? null,
+          amalgamationVersionId: e.amalgamation_version_id ?? null,
+          canonicalConceptKey: e.canonical_concept_key ?? null,
+          summary: e.summary ?? "",
+          soundCue: e.sound_cue ?? "silent",
+          callerHasEvaluated: Boolean(e.caller_has_evaluated),
+          targetMasked: Boolean(e.target_masked),
+          isRead: Boolean(e.is_read),
+          serverRecordedAt: e.server_recorded_at,
+        }))
+      : [],
+    unreadCount: Number(raw.unread_count ?? 0),
+    latestServerTs: raw.latest_server_ts ?? null,
+  };
+}
+
+/**
+ * Subscribes to live Supabase Realtime INSERT pulses on the sanitized
+ * `public.universe_heartbeat_pulses` table (which carries zero target configuration IDs,
+ * zero actor IDs, zero summaries, and zero evaluation metadata), strictly filtered to
+ * the active universe_id. Always returns an unsubscribe function.
+ */
+export function subscribeUniverseHeartbeat(
+  universeId: string,
+  onSignal: () => void,
+  onStatus?: (status: string) => void
+): () => void {
+  const client = getSupabaseClient();
+  if (!client) return () => {};
+  const channel = client
+    .channel(`amalgamator:heartbeat:${universeId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "universe_heartbeat_pulses",
+        filter: `universe_id=eq.${universeId}`,
+      },
+      () => {
+        onSignal();
+      }
+    )
+    .subscribe((status) => {
+      onStatus?.(status);
+    });
+
+  return () => {
+    client.removeChannel(channel).catch(() => {});
+  };
+}
+
+export async function getSharedAmalgamationById(
+  universeId: string,
+  amalgamationId: string
+): Promise<SharedResolvedAmalgamation> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_shared_amalgamation_by_id", {
+    p_universe_id: universeId,
+    p_amalgamation_id: amalgamationId,
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Amalgamation not found in this universe.");
+  }
+  const raw = data as {
+    amalgamation_id: string;
+    universe_id: string;
+    root_canonical_key: string;
+    version_id: string;
+    version_number: number;
+    canonical_concept_key: string;
+    mode: EncounterMode;
+    focus_discipline_id: string | null;
+    server_recorded_at: string;
+    has_evaluated: boolean;
+    constituents?: Array<{
+      concept_id: string;
+      stable_key: string;
+      discipline_id: string;
+      universe_id: string | null;
+      is_user_proposed: boolean;
+      name: string;
+      subtopic: string;
+      definition: string;
+      difficulty: string;
+      role: string | null;
+      position_index: number;
+    }>;
+  };
+  return {
+    amalgamationId: raw.amalgamation_id,
+    universeId: raw.universe_id,
+    rootCanonicalKey: raw.root_canonical_key,
+    versionId: raw.version_id,
+    versionNumber: Number(raw.version_number ?? 1),
+    canonicalConceptKey: raw.canonical_concept_key,
+    mode: raw.mode,
+    focusDisciplineId: raw.focus_discipline_id ?? null,
+    serverRecordedAt: raw.server_recorded_at,
+    hasEvaluated: Boolean(raw.has_evaluated),
+    constituents: Array.isArray(raw.constituents)
+      ? raw.constituents.map((c) => ({
+          conceptId: c.concept_id,
+          stableKey: c.stable_key,
+          disciplineId: c.discipline_id,
+          universeId: c.universe_id ?? null,
+          isUserProposed: Boolean(c.is_user_proposed),
+          name: c.name,
+          subtopic: c.subtopic,
+          definition: c.definition,
+          difficulty: c.difficulty,
+          role: c.role ?? null,
+          positionIndex: Number(c.position_index ?? 0),
+        }))
+      : [],
+  };
+}
+
+export async function getAmalgamationBuzzDetail(
+  universeId: string,
+  amalgamationId: string
+): Promise<SharedAmalgamationBuzzDetail | null> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("get_amalgamation_buzz_detail", {
+    p_universe_id: universeId,
+    p_amalgamation_id: amalgamationId,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return null;
+    throw new Error(error.message);
+  }
+  if (!data) return null;
+  const raw = data as {
+    amalgamation_id: string;
+    universe_id: string;
+    canonical_concept_key: string;
+    unlocked: boolean;
+    can_moderate: boolean;
+    can_approve_birth: boolean;
+    raw_encounters: number;
+    distinct_participants: number;
+    convergence: {
+      raw_encounters: number;
+      distinct_participants: number;
+      initial_independent_evaluations: number;
+      subsequent_revisions: number;
+      distinct_potential_recognizers: number;
+      blind_initial_potential_recognizers: number;
+      review_ready: boolean;
+      governance_config: {
+        min_distinct_participants: number;
+        min_potential_recognizers: number;
+        min_potential_ratio: number;
+        require_explicit_admin_approval: boolean;
+        policy_label: string;
+      };
+    } | null;
+    my_proposed_names?: Array<{
+      id: string;
+      proposer_user_id: string;
+      proposer_display_name?: string;
+      proposed_name: string;
+      rationale: string | null;
+      status: "proposed" | "accepted" | "rejected" | "withdrawn";
+      moderation_status: "visible" | "quarantined";
+      quarantine_reason?: string | null;
+      server_recorded_at: string;
+      report_count?: number;
+    }>;
+    proposed_names?: Array<{
+      id: string;
+      proposer_user_id: string;
+      proposer_display_name?: string;
+      proposed_name: string;
+      rationale: string | null;
+      status: "proposed" | "accepted" | "rejected" | "withdrawn";
+      moderation_status: "visible" | "quarantined";
+      quarantine_reason?: string | null;
+      server_recorded_at: string;
+      report_count?: number;
+    }>;
+    comments?: Array<{
+      id: string;
+      author_user_id: string;
+      author_display_name?: string;
+      body: string;
+      moderation_status: "visible" | "quarantined";
+      quarantine_reason?: string | null;
+      server_recorded_at: string;
+      report_count?: number;
+    }>;
+    birth: {
+      id: string;
+      born_concept_id: string;
+      born_concept_stable_key: string;
+      accepted_name_id: string | null;
+      accepted_name: string;
+      definition: string;
+      discipline_id: string;
+      distinct_recognizers_count: number;
+      distinct_participants_count: number;
+      governance_decision_note: string;
+      approved_by: string;
+      approved_by_name?: string;
+      birth_recorded_at: string;
+      provenance_snapshot?: Record<string, unknown>;
+    } | null;
+  };
+
+  const mapName = (
+    n: NonNullable<typeof raw.proposed_names>[number]
+  ): SharedProposedName => ({
+    id: n.id,
+    proposerUserId: n.proposer_user_id,
+    proposerDisplayName: n.proposer_display_name || "Explorer",
+    proposedName: n.proposed_name,
+    rationale: n.rationale ?? null,
+    status: n.status,
+    moderationStatus: n.moderation_status,
+    quarantineReason: n.quarantine_reason ?? null,
+    serverRecordedAt: n.server_recorded_at,
+    reportCount: Number(n.report_count ?? 0),
+  });
+
+  const mapComment = (
+    c: NonNullable<typeof raw.comments>[number]
+  ): SharedAmalgamationComment => ({
+    id: c.id,
+    authorUserId: c.author_user_id,
+    authorDisplayName: c.author_display_name || "Explorer",
+    body: c.body,
+    moderationStatus: c.moderation_status,
+    quarantineReason: c.quarantine_reason ?? null,
+    serverRecordedAt: c.server_recorded_at,
+    reportCount: Number(c.report_count ?? 0),
+  });
+
+  return {
+    amalgamationId: raw.amalgamation_id,
+    universeId: raw.universe_id,
+    canonicalConceptKey: raw.canonical_concept_key,
+    unlocked: Boolean(raw.unlocked),
+    canModerate: Boolean(raw.can_moderate),
+    canApproveBirth: Boolean(raw.can_approve_birth),
+    rawEncounters: Number(raw.raw_encounters ?? 0),
+    distinctParticipants: Number(raw.distinct_participants ?? 0),
+    convergence: raw.convergence
+      ? {
+          rawEncounters: Number(raw.convergence.raw_encounters ?? 0),
+          distinctParticipants: Number(raw.convergence.distinct_participants ?? 0),
+          initialIndependentEvaluations: Number(
+            raw.convergence.initial_independent_evaluations ?? 0
+          ),
+          subsequentRevisions: Number(raw.convergence.subsequent_revisions ?? 0),
+          distinctPotentialRecognizers: Number(
+            raw.convergence.distinct_potential_recognizers ?? 0
+          ),
+          blindInitialPotentialRecognizers: Number(
+            raw.convergence.blind_initial_potential_recognizers ?? 0
+          ),
+          reviewReady: Boolean(raw.convergence.review_ready),
+          governanceConfig: {
+            minDistinctParticipants: Number(
+              raw.convergence.governance_config.min_distinct_participants
+            ),
+            minPotentialRecognizers: Number(
+              raw.convergence.governance_config.min_potential_recognizers
+            ),
+            minPotentialRatio: Number(
+              raw.convergence.governance_config.min_potential_ratio
+            ),
+            requireExplicitAdminApproval: Boolean(
+              raw.convergence.governance_config.require_explicit_admin_approval
+            ),
+            policyLabel: raw.convergence.governance_config.policy_label,
+          },
+        }
+      : null,
+    myProposedNames: Array.isArray(raw.my_proposed_names)
+      ? raw.my_proposed_names.map(mapName)
+      : [],
+    proposedNames: Array.isArray(raw.proposed_names)
+      ? raw.proposed_names.map(mapName)
+      : [],
+    comments: Array.isArray(raw.comments) ? raw.comments.map(mapComment) : [],
+    birth: raw.birth
+      ? {
+          id: raw.birth.id,
+          bornConceptId: raw.birth.born_concept_id,
+          bornConceptStableKey: raw.birth.born_concept_stable_key,
+          acceptedNameId: raw.birth.accepted_name_id ?? null,
+          acceptedName: raw.birth.accepted_name,
+          definition: raw.birth.definition,
+          disciplineId: raw.birth.discipline_id,
+          distinctRecognizersCount: Number(
+            raw.birth.distinct_recognizers_count ?? 0
+          ),
+          distinctParticipantsCount: Number(
+            raw.birth.distinct_participants_count ?? 0
+          ),
+          governanceDecisionNote: raw.birth.governance_decision_note ?? "",
+          approvedBy: raw.birth.approved_by,
+          approvedByName: raw.birth.approved_by_name || "Steward",
+          birthRecordedAt: raw.birth.birth_recorded_at,
+          provenanceSnapshot: raw.birth.provenance_snapshot ?? {},
+        }
+      : null,
+  };
+}
+
+export async function proposeSharedAmalgamationName(input: {
+  universeId: string;
+  amalgamationId: string;
+  proposedName: string;
+  rationale?: string;
+}): Promise<SharedProposedName> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("propose_amalgamation_name", {
+    p_universe_id: input.universeId,
+    p_amalgamation_id: input.amalgamationId,
+    p_proposed_name: input.proposedName.trim(),
+    p_rationale: input.rationale?.trim() || null,
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to propose conceptual name.");
+  }
+  const raw = data as {
+    id: string;
+    proposer_user_id: string;
+    proposer_display_name?: string;
+    proposed_name: string;
+    rationale: string | null;
+    status: "proposed" | "accepted" | "rejected" | "withdrawn";
+    moderation_status: "visible" | "quarantined";
+    server_recorded_at: string;
+  };
+  return {
+    id: raw.id,
+    proposerUserId: raw.proposer_user_id,
+    proposerDisplayName: raw.proposer_display_name || "Explorer",
+    proposedName: raw.proposed_name,
+    rationale: raw.rationale ?? null,
+    status: raw.status,
+    moderationStatus: raw.moderation_status,
+    serverRecordedAt: raw.server_recorded_at,
+  };
+}
+
+export async function withdrawSharedProposedName(
+  universeId: string,
+  proposedNameId: string
+): Promise<void> {
+  const { client } = await requireAuthenticatedSession();
+  const { error } = await client.rpc("withdraw_proposed_name", {
+    p_universe_id: universeId,
+    p_proposed_name_id: proposedNameId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function postSharedAmalgamationComment(input: {
+  universeId: string;
+  amalgamationId: string;
+  amalgamationVersionId?: string | null;
+  body: string;
+}): Promise<SharedAmalgamationComment> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("post_amalgamation_comment", {
+    p_universe_id: input.universeId,
+    p_amalgamation_id: input.amalgamationId,
+    p_body: input.body.trim(),
+    p_amalgamation_version_id: input.amalgamationVersionId ?? null,
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to post dialogue note.");
+  }
+  const raw = data as {
+    id: string;
+    author_user_id: string;
+    author_display_name?: string;
+    body: string;
+    moderation_status: "visible" | "quarantined";
+    server_recorded_at: string;
+  };
+  return {
+    id: raw.id,
+    authorUserId: raw.author_user_id,
+    authorDisplayName: raw.author_display_name || "Explorer",
+    body: raw.body,
+    moderationStatus: raw.moderation_status,
+    serverRecordedAt: raw.server_recorded_at,
+  };
+}
+
+export async function approveSharedConceptualBirth(input: {
+  universeId: string;
+  amalgamationId: string;
+  acceptedNameId: string;
+  definition: string;
+  disciplineId?: string;
+  governanceNote?: string;
+}): Promise<{
+  alreadyBorn: boolean;
+  birthId: string;
+  bornConceptId: string;
+  bornConceptStableKey: string;
+  acceptedName: string;
+  birthRecordedAt: string;
+}> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("approve_conceptual_birth", {
+    p_universe_id: input.universeId,
+    p_amalgamation_id: input.amalgamationId,
+    p_accepted_name_id: input.acceptedNameId,
+    p_definition: input.definition.trim(),
+    p_discipline_id: input.disciplineId ?? "custom",
+    p_governance_note: input.governanceNote?.trim() ?? "",
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to authorize conceptual birth.");
+  }
+  const raw = data as {
+    already_born: boolean;
+    birth_id: string;
+    born_concept_id: string;
+    born_concept_stable_key: string;
+    accepted_name: string;
+    birth_recorded_at: string;
+  };
+  return {
+    alreadyBorn: Boolean(raw.already_born),
+    birthId: raw.birth_id,
+    bornConceptId: raw.born_concept_id,
+    bornConceptStableKey: raw.born_concept_stable_key,
+    acceptedName: raw.accepted_name,
+    birthRecordedAt: raw.birth_recorded_at,
+  };
+}
+
+export async function listUniverseBornConcepts(
+  universeId: string
+): Promise<UniverseBornConceptItem[]> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("list_universe_concepts", {
+    p_universe_id: universeId,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return [];
+    throw new Error(error.message);
+  }
+  if (!Array.isArray(data)) return [];
+  return data.map((item) => {
+    const r = item as {
+      id: string;
+      stable_key: string;
+      discipline_id: string;
+      name: string;
+      subtopic: string;
+      definition: string;
+      difficulty: string;
+      is_born_concept: boolean;
+      origin_amalgamation_id: string | null;
+      origin_canonical_key: string | null;
+      birth_recorded_at: string | null;
+      created_at: string;
+    };
+    return {
+      id: r.id,
+      stableKey: r.stable_key,
+      disciplineId: r.discipline_id,
+      name: r.name,
+      subtopic: r.subtopic,
+      definition: r.definition,
+      difficulty: r.difficulty,
+      isBornConcept: Boolean(r.is_born_concept),
+      originAmalgamationId: r.origin_amalgamation_id ?? null,
+      originCanonicalKey: r.origin_canonical_key ?? null,
+      birthRecordedAt: r.birth_recorded_at ?? null,
+      createdAt: r.created_at,
+    };
+  });
+}
+
+export async function reportSharedContentItem(input: {
+  universeId: string;
+  targetType: ModerationTargetType;
+  targetId: string;
+  reason: ContentReportReason;
+  details?: string;
+}): Promise<void> {
+  const { client } = await requireAuthenticatedSession();
+  const { error } = await client.rpc("report_shared_content", {
+    p_universe_id: input.universeId,
+    p_target_type: input.targetType,
+    p_target_id: input.targetId,
+    p_reason: input.reason,
+    p_details: input.details?.trim() || null,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function moderateSharedContentItem(input: {
+  universeId: string;
+  targetType: ModerationTargetType;
+  targetId: string;
+  action: "quarantine" | "restore";
+  reason?: string;
+}): Promise<void> {
+  const { client } = await requireAuthenticatedSession();
+  const { error } = await client.rpc("moderate_shared_content", {
+    p_universe_id: input.universeId,
+    p_target_type: input.targetType,
+    p_target_id: input.targetId,
+    p_action: input.action,
+    p_reason: input.reason?.trim() ?? "",
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function listUniverseModerationAuditLog(
+  universeId: string,
+  limit = 40
+): Promise<ModerationAuditEntry[]> {
+  const { client } = await requireAuthenticatedSession();
+  const { data, error } = await client.rpc("list_moderation_audit_log", {
+    p_universe_id: universeId,
+    p_limit: limit,
+  });
+  if (error) {
+    if (isMissingMigration0005Error(error.message)) return [];
+    throw new Error(error.message);
+  }
+  if (!Array.isArray(data)) return [];
+  return data.map((row) => {
+    const r = row as {
+      id: string;
+      actor_user_id: string;
+      actor_display_name?: string;
+      action: string;
+      target_type: string;
+      target_id: string;
+      reason: string;
+      metadata?: Record<string, unknown>;
+      server_recorded_at: string;
+    };
+    return {
+      id: r.id,
+      actorUserId: r.actor_user_id,
+      actorDisplayName: r.actor_display_name || "Steward",
+      action: r.action,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      reason: r.reason ?? "",
+      metadata: r.metadata ?? {},
+      serverRecordedAt: r.server_recorded_at,
+    };
+  });
 }
