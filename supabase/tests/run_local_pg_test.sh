@@ -40,11 +40,22 @@ LANGUAGE sql STABLE AS $$
 $$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
+
+-- Provision supabase_realtime publication to mirror live Supabase Realtime setup
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    CREATE PUBLICATION supabase_realtime;
+  END IF;
+END $$;
 SQL
 
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030001_m1_core_schema.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030002_m1_rls_and_rpcs.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612030003_m1_evidence_of_existence.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612040004_m1_1_exploration_badges_revisits.sql"
+# Simulate pre-hardening raw publication of activity_events so Migration 0005 proves it removes it
+sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "ALTER PUBLICATION supabase_realtime ADD TABLE public.activity_events;"
+sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/migrations/202612050005_m1_2_buzz_and_birth.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/seed/seed_bank_v1.sql"
 sudo -u postgres psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$TMP_DIR/supabase/tests/rls_and_acceptance.sql"

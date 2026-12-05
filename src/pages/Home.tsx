@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   Columns2,
   Maximize2,
   Sparkles,
@@ -10,6 +11,7 @@ import { AccretionModal } from "@/components/AccretionModal";
 import { ActivityStrip } from "@/components/ActivityStrip";
 import { ActivityCenterModal } from "@/components/ActivityCenterModal";
 import { AuthModal } from "@/components/AuthModal";
+import { BuzzBirthPanel } from "@/components/BuzzBirthPanel";
 import { ConceptBankView } from "@/components/ConceptBankView";
 import { ConceptInspector } from "@/components/ConceptInspector";
 import { ConceptionNotesPanel } from "@/components/ConceptionNotesPanel";
@@ -39,8 +41,14 @@ import {
   classifyStageSwipe,
   reduceDrawerState,
 } from "@/modules/dance/drawers";
+import {
+  parseObservatoryDeepLink,
+  pushReturnSnapshot,
+  type PreviousEncounterSnapshot,
+} from "@/modules/deeplinks";
 import type { CompassAction } from "@/modules/exploration";
 import { canRevealCollectiveEvidence } from "@/modules/evidence";
+import type { SharedActivityItem } from "@/modules/supabase/types";
 import type {
   Concept,
   DisciplineId,
@@ -101,14 +109,22 @@ export default function Home() {
     reportLocalEvidence,
     accreteExistingConcept,
     accreteCustomConcept,
+    localProposedNames,
+    setLocalProposedName,
+    clearLocalProposedName,
     selectEncounter,
   } = useAmalgamator();
 
   const {
+    hasActiveSession,
     activeUniverse,
+    selectSpace,
     pendingInviteToken,
     sharedBuzz,
     sharedEvidence,
+    sharedBuzzDetail,
+    resolveSharedDeepLink,
+    refreshUniverseConcepts,
     syncEncounterToActiveUniverse,
     syncEvaluationToActiveUniverse,
     syncEvidenceToActiveUniverse,
@@ -135,6 +151,13 @@ export default function Home() {
     open: boolean;
     source: "swipe_up" | "keyboard" | "button";
   }>({ open: false, source: "button" });
+  const [returnStack, setReturnStack] = useState<PreviousEncounterSnapshot[]>([]);
+  const [pendingDeepLink, setPendingDeepLink] = useState(() =>
+    typeof window !== "undefined"
+      ? parseObservatoryDeepLink(window.location.search)
+      : null
+  );
+  const restoredDraftRef = useRef<string | null>(null);
 
   // Stable visit key per active encounter transition for shared-universe refresh deduplication (E05)
   const activeVisitKeyRef = useRef<string | null>(null);
@@ -159,8 +182,95 @@ export default function Home() {
   }, [activeVersion, selectedConceptId]);
 
   useEffect(() => {
+    if (restoredDraftRef.current !== null) {
+      setConceptionNoteDraft(restoredDraftRef.current);
+      restoredDraftRef.current = null;
+      return;
+    }
     setConceptionNoteDraft("");
   }, [activeVersion?.id]);
+
+  // Workstream B01: Hydrate shareable deep links (?u=<universeId>&a=<amalgamationId> or ?config=<canonicalKey>)
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    if (pendingDeepLink.kind === "local_config" && pendingDeepLink.canonicalKey) {
+      const ids = pendingDeepLink.canonicalKey
+        .split("::")
+        .filter((id: string) => catalog.has(id));
+      if (ids.length >= 2) {
+        const ver = startEncounterFromConceptIds(ids);
+        if (ver) {
+          setSelectedConceptId(ver.constituents[0]?.conceptId ?? null);
+          setActiveTab("encounter");
+          toast.success("Opened linked configuration on the Living Canvas.");
+        }
+      } else {
+        toast.message(
+          "The linked configuration references concepts outside your local bank."
+        );
+      }
+      setPendingDeepLink(null);
+      return;
+    }
+
+    if (!hasActiveSession) {
+      toast.message(
+        "Sign in and belong to this universe to open the linked shared amalgamation."
+      );
+      setAuthOpen(true);
+      return;
+    }
+
+    if (!pendingDeepLink.universeId || !pendingDeepLink.amalgamationId) {
+      setPendingDeepLink(null);
+      return;
+    }
+
+    let cancelled = false;
+    resolveSharedDeepLink(
+      pendingDeepLink.universeId,
+      pendingDeepLink.amalgamationId
+    )
+      .then(async (resolved) => {
+        if (cancelled) return;
+        if (activeUniverse?.id !== resolved.universeId) {
+          selectSpace(resolved.universeId);
+          await refreshUniverseConcepts().catch(() => []);
+        }
+        const keys = resolved.constituents.map((c) => c.stableKey);
+        const ver = startEncounterFromConceptIds(keys);
+        if (ver) {
+          setSelectedConceptId(ver.constituents[0]?.conceptId ?? null);
+          setActiveTab("encounter");
+          dispatchDrawer({ type: "close" });
+          toast.success(
+            "Opened persistent shared amalgamation from link."
+          );
+        }
+        setPendingDeepLink(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Could not open linked shared amalgamation."
+        );
+        setPendingDeepLink(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    pendingDeepLink,
+    hasActiveSession,
+    activeUniverse?.id,
+    catalog,
+    resolveSharedDeepLink,
+    selectSpace,
+    refreshUniverseConcepts,
+    startEncounterFromConceptIds,
+  ]);
 
   // Automatically open Universe modal when arriving via an ?invite=<token> link
   useEffect(() => {
@@ -284,6 +394,75 @@ export default function Home() {
     selectEncounter(amalgamationId, versionId);
     setActiveTab("encounter");
     dispatchDrawer({ type: "close" });
+  };
+
+  // Workstream B03: Save current encounter + unfinished note before opening a notification target
+  const captureCurrentEncounterForReturn = () => {
+    if (!activeAmalgamation || !activeVersion) return;
+    const names = activeVersion.constituents
+      .map((c) => catalog.get(c.conceptId)?.name ?? c.conceptId)
+      .slice(0, 3);
+    setReturnStack((prev) =>
+      pushReturnSnapshot(prev, {
+        amalgamationId: activeAmalgamation.id,
+        versionId: activeVersion.id,
+        label: names.join(" × "),
+        selectedConceptId,
+        conceptionNoteDraft,
+        savedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const handleReturnToPreviousEncounter = () => {
+    if (returnStack.length === 0) return;
+    const snapshot = returnStack[returnStack.length - 1];
+    setReturnStack((prev) => prev.slice(0, -1));
+    restoredDraftRef.current = snapshot.conceptionNoteDraft;
+    selectEncounter(snapshot.amalgamationId, snapshot.versionId);
+    setSelectedConceptId(snapshot.selectedConceptId);
+    setActiveTab("encounter");
+    toast.success(`Returned to ${snapshot.label}. Unfinished note preserved.`);
+  };
+
+  const handleOpenActivityEvent = async (ev: SharedActivityItem) => {
+    captureCurrentEncounterForReturn();
+    if (ev.amalgamationId && activeUniverse) {
+      try {
+        const resolved = await resolveSharedDeepLink(
+          activeUniverse.id,
+          ev.amalgamationId
+        );
+        const ver = startEncounterFromConceptIds(
+          resolved.constituents.map((c) => c.stableKey)
+        );
+        if (ver) {
+          setSelectedConceptId(ver.constituents[0]?.conceptId ?? null);
+          setActiveTab("encounter");
+          dispatchDrawer({ type: "close" });
+          toast.success("Opened amalgamation from The Buzz. Previous encounter saved.");
+          return;
+        }
+      } catch {
+        // Fallback to canonicalConceptKey below
+      }
+    }
+    if (ev.canonicalConceptKey) {
+      const ids = ev.canonicalConceptKey
+        .split("::")
+        .filter((k) => catalog.has(k));
+      if (ids.length >= 2) {
+        const ver = startEncounterFromConceptIds(ids);
+        if (ver) {
+          setSelectedConceptId(ver.constituents[0]?.conceptId ?? null);
+          setActiveTab("encounter");
+          dispatchDrawer({ type: "close" });
+          toast.success("Opened amalgamation from The Buzz. Previous encounter saved.");
+          return;
+        }
+      }
+    }
+    toast.info("This activity event does not map to a locally loaded concept pair.");
   };
 
   const handleSaveConceptionNote = (content: string) => {
@@ -620,6 +799,50 @@ export default function Home() {
     [activeVersion, catalog]
   );
 
+  // Workstream B05: Sole extra conceptual content permitted on the live canvas —
+  // either the born/accepted name, the revealed shared proposed name (never leaking peer
+  // proposals before independent evaluation), or the user's own local working name.
+  const activeLocalProposedName = activeVersion
+    ? (localProposedNames[activeVersion.canonicalConceptKey] ?? null)
+    : null;
+
+  const canvasConceptName = useMemo<{
+    name: string;
+    status: "proposed" | "born";
+  } | null>(() => {
+    if (activeUniverse && sharedBuzzDetail) {
+      if (sharedBuzzDetail.birth?.acceptedName) {
+        return {
+          name: sharedBuzzDetail.birth.acceptedName,
+          status: "born",
+        };
+      }
+      // Before independent evaluation: show ONLY caller's own active proposed name (never peer names)
+      const visibleCandidates = sharedBuzzDetail.unlocked
+        ? sharedBuzzDetail.proposedNames
+        : sharedBuzzDetail.myProposedNames;
+      const leadName = visibleCandidates.find(
+        (n) =>
+          (n.status === "accepted" || n.status === "proposed") &&
+          n.moderationStatus === "visible"
+      );
+      if (leadName) {
+        return {
+          name: leadName.proposedName,
+          status: "proposed",
+        };
+      }
+      return null;
+    }
+    if (!activeUniverse && activeLocalProposedName?.name) {
+      return {
+        name: activeLocalProposedName.name,
+        status: "proposed",
+      };
+    }
+    return null;
+  }, [activeUniverse, sharedBuzzDetail, activeLocalProposedName]);
+
   const isDanceMode = layoutMode === "dance";
 
   return (
@@ -639,6 +862,9 @@ export default function Home() {
         onOpenAuth={() => setAuthOpen(true)}
         onOpenUniverses={() => setUniversesOpen(true)}
         onOpenActivityCenter={() => setActivityOpen(true)}
+        onInspectDiscoveryBlip={(ev) => {
+          handleOpenActivityEvent(ev).catch(() => {});
+        }}
         historyCount={nonDemoHistoryCount}
         evaluationCount={metrics.lifetimeEvaluationCount}
       />
@@ -694,7 +920,23 @@ export default function Home() {
               />
 
               {/* Subtle Layout Selector (The Dance vs Split) */}
-              <div className="flex items-center justify-end px-3 sm:px-5 max-w-4xl mx-auto">
+              <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 sm:px-5">
+                <div>
+                  {returnStack.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleReturnToPreviousEncounter}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-300/12 px-3 py-1 text-xs font-medium text-amber-100 transition-colors hover:bg-amber-300/20"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>
+                        Return to{" "}
+                        {returnStack[returnStack.length - 1]?.label ??
+                          "previous encounter"}
+                      </span>
+                    </button>
+                  )}
+                </div>
                 <div
                   role="group"
                   aria-label="Workspace layout mode"
@@ -760,6 +1002,7 @@ export default function Home() {
                   focusDisciplineLabel={focusMeta?.shortLabel}
                   accretionReason={activeVersion.accretionReason}
                   addedConceptId={activeVersion.addedConceptId}
+                  canvasConceptName={canvasConceptName}
                   activityStrip={
                     activeActivitySummary ? (
                       <ActivityStrip
@@ -877,6 +1120,21 @@ export default function Home() {
                       dispatchDrawer({ type: "open_left" })
                     }
                   />
+
+                  <BuzzBirthPanel
+                    version={activeVersion}
+                    localProposedName={activeLocalProposedName}
+                    onSaveLocalProposedName={(name, rationale) =>
+                      setLocalProposedName(
+                        activeVersion.canonicalConceptKey,
+                        name,
+                        rationale
+                      )
+                    }
+                    onClearLocalProposedName={() =>
+                      clearLocalProposedName(activeVersion.canonicalConceptKey)
+                    }
+                  />
                 </PeripheralDrawer>
               </div>
             ) : (
@@ -899,6 +1157,7 @@ export default function Home() {
                     focusDisciplineLabel={focusMeta?.shortLabel}
                     accretionReason={activeVersion.accretionReason}
                     addedConceptId={activeVersion.addedConceptId}
+                    canvasConceptName={canvasConceptName}
                     activityStrip={
                       activeActivitySummary ? (
                         <ActivityStrip
@@ -926,6 +1185,21 @@ export default function Home() {
                     uninspectedCount={uninspectedCount}
                     onSubmitEvaluation={handleSubmitEvaluation}
                     onOpenAccretion={() => setAccretionOpen(true)}
+                  />
+
+                  <BuzzBirthPanel
+                    version={activeVersion}
+                    localProposedName={activeLocalProposedName}
+                    onSaveLocalProposedName={(name, rationale) =>
+                      setLocalProposedName(
+                        activeVersion.canonicalConceptKey,
+                        name,
+                        rationale
+                      )
+                    }
+                    onClearLocalProposedName={() =>
+                      clearLocalProposedName(activeVersion.canonicalConceptKey)
+                    }
                   />
                 </div>
 
@@ -969,7 +1243,7 @@ export default function Home() {
                   <aside className="rounded-2xl border border-slate-400/12 bg-slate-950/50 p-4 text-xs leading-relaxed text-slate-400">
                     <div className="flex items-center gap-1.5 font-semibold text-slate-300">
                       <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                      <span>Milestone 1.1: The Art of Exploration</span>
+                      <span>Milestone 1.2: The Buzz and the Birth</span>
                     </div>
                     <p className="mt-1.5 italic text-slate-300">
                       &ldquo;The technology should recede when the human being is
@@ -1008,7 +1282,7 @@ export default function Home() {
             journey.
           </p>
           <p className="font-mono-meta text-[11px] text-slate-500">
-            Amalgamator M1.1 · The Art of Exploration ·{" "}
+            Amalgamator M1.2 · The Buzz and the Birth ·{" "}
             {activeUniverse
               ? `Shared Universe: ${activeUniverse.name}`
               : "Local Browser Universe"}
@@ -1112,7 +1386,11 @@ export default function Home() {
         open={activityOpen}
         onClose={() => setActivityOpen(false)}
         catalog={catalog}
+        onOpenActivityEvent={(ev) => {
+          handleOpenActivityEvent(ev).catch(() => {});
+        }}
         onEncounterConcepts={(conceptIds) => {
+          captureCurrentEncounterForReturn();
           const ver = startEncounterFromConceptIds(conceptIds);
           if (ver) {
             setSelectedConceptId(ver.constituents[0]?.conceptId ?? null);

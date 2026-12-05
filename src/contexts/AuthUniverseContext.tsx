@@ -10,19 +10,41 @@ import React, {
 import { buildLocalMigrationPayload } from "@/modules/migration";
 import { isSupabaseConfigured } from "@/modules/supabase/client";
 import {
+  loadAudioEnabledPreference,
+  playAcousticSignature,
+  saveAudioEnabledPreference,
+  unlockObservatoryAudio,
+  type AcousticCue,
+} from "@/modules/audio/acousticSignatures";
+import {
+  HEARTBEAT_RECONCILE_INTERVAL_MS,
+  mergeHeartbeatEvents,
+  pickNotificationSoundCue,
+} from "@/modules/heartbeat";
+import {
   acceptUniverseInvitation,
+  approveSharedConceptualBirth,
   branchSharedAmalgamation,
   createPrivateUniverse,
   createUniverseInvitation,
+  getAmalgamationBuzzDetail,
   getCanonicalBuzzSummary,
   getMyUniversePassportSummary,
   getSharedAmalgamationEvidence,
+  getSharedAmalgamationById,
+  getUniverseActivitySince,
   importLocalHistoryToUniverse,
   listMyUniverses,
   listSharedLineageVersions,
   listUniverseActivity,
+  listUniverseBornConcepts,
+  listUniverseModerationAuditLog,
   markActivityEventsRead,
+  moderateSharedContentItem,
+  postSharedAmalgamationComment,
+  proposeSharedAmalgamationName,
   recordSharedEncounter,
+  reportSharedContentItem,
   reportSharedEvidence,
   resendSignupConfirmation,
   restoreSession,
@@ -35,21 +57,29 @@ import {
   submitSharedEvidence,
   submitSharedEvaluation,
   subscribeAuthChanges,
+  subscribeUniverseHeartbeat,
   upgradeAnonymousAccount,
+  withdrawSharedProposedName,
 } from "@/modules/supabase/service";
 import {
   computeSharedCanonicalKey,
   type AuthUserSummary,
+  type ContentReportReason,
   type JoinUniverseResult,
   type LocalMigrationOptions,
   type LocalMigrationReceipt,
+  type ModerationAuditEntry,
+  type ModerationTargetType,
   type ParticipationState,
   type SharedActivityItem,
+  type SharedAmalgamationBuzzDetail,
   type SharedBuzzSummary,
   type SharedEvidenceCollection,
   type SharedLineageVersionItem,
+  type SharedResolvedAmalgamation,
   type SharedUniverse,
   type SignUpResult,
+  type UniverseBornConceptItem,
   type UniverseInvitationResult,
   type UniversePassportSummary,
 } from "@/modules/supabase/types";
@@ -86,6 +116,17 @@ interface AuthUniverseContextValue {
   clearPendingInviteToken: () => void;
   sharedBuzz: SharedBuzzSummary | null;
   sharedEvidence: SharedEvidenceCollection | null;
+  sharedBuzzDetail: SharedAmalgamationBuzzDetail | null;
+  universeBornConcepts: UniverseBornConceptItem[];
+  moderationAuditLog: ModerationAuditEntry[];
+  heartbeatStatus: "idle" | "live" | "polling";
+  audioEnabled: boolean;
+  toggleAudioEnabled: () => Promise<boolean>;
+  latestDiscoveryBlip: {
+    event: SharedActivityItem;
+    cue: AcousticCue;
+  } | null;
+  dismissLatestDiscoveryBlip: () => void;
   activityEvents: SharedActivityItem[];
   unreadActivityCount: number;
   sharedLineage: SharedLineageVersionItem[];
@@ -162,6 +203,43 @@ interface AuthUniverseContextValue {
   refreshBuzzForConcepts: (conceptIds: readonly string[]) => Promise<void>;
   refreshActivityAndLineage: () => Promise<void>;
   refreshUniversePassport: () => Promise<void>;
+  refreshBuzzDetail: (amalgamationId?: string) => Promise<void>;
+  refreshUniverseConcepts: () => Promise<UniverseBornConceptItem[]>;
+  resolveSharedDeepLink: (
+    universeId: string,
+    amalgamationId: string
+  ) => Promise<SharedResolvedAmalgamation>;
+  proposeNameInUniverse: (input: {
+    amalgamationId: string;
+    proposedName: string;
+    rationale?: string;
+  }) => Promise<void>;
+  withdrawNameInUniverse: (proposedNameId: string) => Promise<void>;
+  postCommentInUniverse: (input: {
+    amalgamationId: string;
+    amalgamationVersionId?: string | null;
+    body: string;
+  }) => Promise<void>;
+  approveBirthInUniverse: (input: {
+    amalgamationId: string;
+    acceptedNameId: string;
+    definition: string;
+    disciplineId?: string;
+    governanceNote?: string;
+  }) => Promise<{ alreadyBorn: boolean; acceptedName: string; bornConceptStableKey: string }>;
+  reportContentInUniverse: (input: {
+    targetType: ModerationTargetType;
+    targetId: string;
+    reason: ContentReportReason;
+    details?: string;
+  }) => Promise<void>;
+  moderateContentInUniverse: (input: {
+    targetType: ModerationTargetType;
+    targetId: string;
+    action: "quarantine" | "restore";
+    reason?: string;
+  }) => Promise<void>;
+  refreshModerationAuditLog: () => Promise<void>;
   markEventsRead: (eventIds: string[]) => Promise<void>;
   markAllActivityRead: () => Promise<void>;
   migrateLocalHistory: (
@@ -220,6 +298,24 @@ export function AuthUniverseProvider({
   const [sharedBuzz, setSharedBuzz] = useState<SharedBuzzSummary | null>(null);
   const [sharedEvidence, setSharedEvidence] =
     useState<SharedEvidenceCollection | null>(null);
+  const [sharedBuzzDetail, setSharedBuzzDetail] =
+    useState<SharedAmalgamationBuzzDetail | null>(null);
+  const [universeBornConcepts, setUniverseBornConcepts] = useState<
+    UniverseBornConceptItem[]
+  >([]);
+  const [moderationAuditLog, setModerationAuditLog] = useState<
+    ModerationAuditEntry[]
+  >([]);
+  const [heartbeatStatus, setHeartbeatStatus] = useState<
+    "idle" | "live" | "polling"
+  >("idle");
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(() =>
+    loadAudioEnabledPreference()
+  );
+  const [latestDiscoveryBlip, setLatestDiscoveryBlip] = useState<{
+    event: SharedActivityItem;
+    cue: AcousticCue;
+  } | null>(null);
   const [activityEvents, setActivityEvents] = useState<SharedActivityItem[]>(
     []
   );
@@ -232,6 +328,13 @@ export function AuthUniverseProvider({
     useState<UniversePassportSummary | null>(null);
 
   const versionCacheRef = useRef<Map<string, ActiveSharedPointer>>(new Map());
+  const heartbeatCursorRef = useRef<string | null>(null);
+  const heartbeatHydratedRef = useRef<boolean>(false);
+  const notifiedEventIdsRef = useRef<Set<string>>(new Set());
+  const audioEnabledRef = useRef<boolean>(audioEnabled);
+  useEffect(() => {
+    audioEnabledRef.current = audioEnabled;
+  }, [audioEnabled]);
   const hasActiveSession = Boolean(supabaseConfigured && user);
 
   const activeUniverse = useMemo(() => {
@@ -259,7 +362,14 @@ export function AuthUniverseProvider({
     setActiveSpace(space);
     setSharedBuzz(null);
     setSharedEvidence(null);
+    setSharedBuzzDetail(null);
     setActiveSharedPointer(null);
+    setUniverseBornConcepts([]);
+    setModerationAuditLog([]);
+    setLatestDiscoveryBlip(null);
+    heartbeatCursorRef.current = null;
+    heartbeatHydratedRef.current = false;
+    notifiedEventIdsRef.current.clear();
     versionCacheRef.current.clear();
     if (typeof window !== "undefined") {
       try {
@@ -337,17 +447,330 @@ export function AuthUniverseProvider({
       setActivityEvents([]);
       setSharedLineage([]);
       setUniversePassport(null);
+      setUniverseBornConcepts([]);
       return;
     }
-    const [events, lineage, passport] = await Promise.all([
-      listUniverseActivity(activeUniverse.id, user.id),
+    const [heartbeatBatch, lineage, passport, bornConcepts] = await Promise.all([
+      getUniverseActivitySince(activeUniverse.id, null, 60).catch(() => null),
       listSharedLineageVersions(activeUniverse.id),
       getMyUniversePassportSummary(activeUniverse.id).catch(() => null),
+      listUniverseBornConcepts(activeUniverse.id).catch(() => []),
     ]);
-    setActivityEvents(events);
+    if (heartbeatBatch) {
+      setActivityEvents(heartbeatBatch.events);
+      heartbeatCursorRef.current = heartbeatBatch.latestServerTs;
+      if (!heartbeatHydratedRef.current) {
+        for (const ev of heartbeatBatch.events) {
+          notifiedEventIdsRef.current.add(ev.id);
+        }
+        heartbeatHydratedRef.current = true;
+      }
+    } else {
+      const fallbackEvents = await listUniverseActivity(activeUniverse.id, user.id);
+      setActivityEvents(fallbackEvents);
+    }
     setSharedLineage(lineage);
     setUniversePassport(passport);
+    setUniverseBornConcepts(bornConcepts);
   }, [hasActiveSession, user, activeUniverse]);
+
+  const reconcileHeartbeat = useCallback(async () => {
+    if (!hasActiveSession || !user || !activeUniverse) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+    const batch = await getUniverseActivitySince(
+      activeUniverse.id,
+      heartbeatHydratedRef.current ? heartbeatCursorRef.current : null,
+      50
+    ).catch(() => null);
+    if (!batch) return;
+
+    setActivityEvents((prev) => {
+      const { merged, newlyAdded, latestServerTs } = mergeHeartbeatEvents(
+        prev,
+        batch.events
+      );
+      if (latestServerTs) {
+        heartbeatCursorRef.current = latestServerTs;
+      }
+      if (!heartbeatHydratedRef.current) {
+        for (const ev of merged) {
+          notifiedEventIdsRef.current.add(ev.id);
+        }
+        heartbeatHydratedRef.current = true;
+      } else if (newlyAdded.length > 0) {
+        const { cue, leadEvent } = pickNotificationSoundCue(
+          newlyAdded,
+          user.id,
+          notifiedEventIdsRef.current
+        );
+        for (const ev of newlyAdded) {
+          notifiedEventIdsRef.current.add(ev.id);
+        }
+        if (leadEvent) {
+          setLatestDiscoveryBlip({ event: leadEvent, cue });
+          if (cue !== "silent") {
+            playAcousticSignature(cue, {
+              enabled: audioEnabledRef.current,
+            }).catch(() => {});
+          }
+          if (leadEvent.eventType === "conceptual_birth") {
+            listUniverseBornConcepts(activeUniverse.id)
+              .then(setUniverseBornConcepts)
+              .catch(() => {});
+          }
+        }
+      }
+      return merged;
+    });
+  }, [hasActiveSession, user, activeUniverse]);
+
+  // Workstream B02: Live Intellectual Heartbeat (Supabase Realtime + ~10s active reconciliation)
+  useEffect(() => {
+    if (!hasActiveSession || !user || !activeUniverse) {
+      setHeartbeatStatus("idle");
+      return;
+    }
+
+    setHeartbeatStatus("polling");
+    const unsubRealtime = subscribeUniverseHeartbeat(
+      activeUniverse.id,
+      () => {
+        reconcileHeartbeat().catch(() => {});
+      },
+      (status) => {
+        if (status === "SUBSCRIBED") {
+          setHeartbeatStatus("live");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setHeartbeatStatus("polling");
+        }
+      }
+    );
+
+    const timer = window.setInterval(() => {
+      reconcileHeartbeat().catch(() => {});
+    }, HEARTBEAT_RECONCILE_INTERVAL_MS);
+
+    const onWake = () => {
+      if (document.visibilityState === "visible") {
+        reconcileHeartbeat().catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("online", onWake);
+
+    return () => {
+      unsubRealtime();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("online", onWake);
+    };
+  }, [hasActiveSession, user?.id, activeUniverse?.id, reconcileHeartbeat]);
+
+  const toggleAudioEnabled = useCallback(async () => {
+    const next = !audioEnabledRef.current;
+    setAudioEnabled(next);
+    saveAudioEnabledPreference(next);
+    if (next) {
+      await unlockObservatoryAudio();
+    }
+    return next;
+  }, []);
+
+  const dismissLatestDiscoveryBlip = useCallback(() => {
+    setLatestDiscoveryBlip(null);
+  }, []);
+
+  const refreshBuzzDetail = useCallback(
+    async (amalgamationId?: string) => {
+      const targetAmalgId = amalgamationId ?? activeSharedPointer?.amalgamationId;
+      if (!hasActiveSession || !user || !activeUniverse || !targetAmalgId) {
+        setSharedBuzzDetail(null);
+        return;
+      }
+      const detail = await getAmalgamationBuzzDetail(
+        activeUniverse.id,
+        targetAmalgId
+      ).catch(() => null);
+      setSharedBuzzDetail(detail);
+    },
+    [hasActiveSession, user, activeUniverse, activeSharedPointer?.amalgamationId]
+  );
+
+  const refreshUniverseConcepts = useCallback(async () => {
+    if (!hasActiveSession || !user || !activeUniverse) {
+      setUniverseBornConcepts([]);
+      return [];
+    }
+    const items = await listUniverseBornConcepts(activeUniverse.id).catch(
+      () => []
+    );
+    setUniverseBornConcepts(items);
+    return items;
+  }, [hasActiveSession, user, activeUniverse]);
+
+  const resolveSharedDeepLink = useCallback(
+    async (universeId: string, amalgamationId: string) => {
+      if (!hasActiveSession || !user) {
+        throw new Error(
+          "Sign in to open a shared universe amalgamation link."
+        );
+      }
+      return getSharedAmalgamationById(universeId, amalgamationId);
+    },
+    [hasActiveSession, user]
+  );
+
+  const proposeNameInUniverse = useCallback(
+    async (input: {
+      amalgamationId: string;
+      proposedName: string;
+      rationale?: string;
+    }) => {
+      if (!activeUniverse) return;
+      await proposeSharedAmalgamationName({
+        universeId: activeUniverse.id,
+        amalgamationId: input.amalgamationId,
+        proposedName: input.proposedName,
+        rationale: input.rationale,
+      });
+      await Promise.all([
+        refreshBuzzDetail(input.amalgamationId),
+        reconcileHeartbeat(),
+      ]);
+    },
+    [activeUniverse, refreshBuzzDetail, reconcileHeartbeat]
+  );
+
+  const withdrawNameInUniverse = useCallback(
+    async (proposedNameId: string) => {
+      if (!activeUniverse) return;
+      await withdrawSharedProposedName(activeUniverse.id, proposedNameId);
+      await refreshBuzzDetail();
+    },
+    [activeUniverse, refreshBuzzDetail]
+  );
+
+  const postCommentInUniverse = useCallback(
+    async (input: {
+      amalgamationId: string;
+      amalgamationVersionId?: string | null;
+      body: string;
+    }) => {
+      if (!activeUniverse) return;
+      await postSharedAmalgamationComment({
+        universeId: activeUniverse.id,
+        amalgamationId: input.amalgamationId,
+        amalgamationVersionId: input.amalgamationVersionId,
+        body: input.body,
+      });
+      await Promise.all([
+        refreshBuzzDetail(input.amalgamationId),
+        reconcileHeartbeat(),
+      ]);
+    },
+    [activeUniverse, refreshBuzzDetail, reconcileHeartbeat]
+  );
+
+  const approveBirthInUniverse = useCallback(
+    async (input: {
+      amalgamationId: string;
+      acceptedNameId: string;
+      definition: string;
+      disciplineId?: string;
+      governanceNote?: string;
+    }) => {
+      if (!activeUniverse) {
+        throw new Error("No active shared universe selected.");
+      }
+      const res = await approveSharedConceptualBirth({
+        universeId: activeUniverse.id,
+        amalgamationId: input.amalgamationId,
+        acceptedNameId: input.acceptedNameId,
+        definition: input.definition,
+        disciplineId: input.disciplineId,
+        governanceNote: input.governanceNote,
+      });
+      await Promise.all([
+        refreshBuzzDetail(input.amalgamationId),
+        refreshUniverseConcepts(),
+        refreshActivityAndLineage(),
+      ]);
+      if (!res.alreadyBorn) {
+        playAcousticSignature("birth", {
+          enabled: audioEnabledRef.current,
+        }).catch(() => {});
+      }
+      return {
+        alreadyBorn: res.alreadyBorn,
+        acceptedName: res.acceptedName,
+        bornConceptStableKey: res.bornConceptStableKey,
+      };
+    },
+    [
+      activeUniverse,
+      refreshBuzzDetail,
+      refreshUniverseConcepts,
+      refreshActivityAndLineage,
+    ]
+  );
+
+  const reportContentInUniverse = useCallback(
+    async (input: {
+      targetType: ModerationTargetType;
+      targetId: string;
+      reason: ContentReportReason;
+      details?: string;
+    }) => {
+      if (!activeUniverse) return;
+      await reportSharedContentItem({
+        universeId: activeUniverse.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        reason: input.reason,
+        details: input.details,
+      });
+      await refreshBuzzDetail();
+    },
+    [activeUniverse, refreshBuzzDetail]
+  );
+
+  const moderateContentInUniverse = useCallback(
+    async (input: {
+      targetType: ModerationTargetType;
+      targetId: string;
+      action: "quarantine" | "restore";
+      reason?: string;
+    }) => {
+      if (!activeUniverse) return;
+      await moderateSharedContentItem({
+        universeId: activeUniverse.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        action: input.action,
+        reason: input.reason,
+      });
+      await Promise.all([
+        refreshBuzzDetail(),
+        listUniverseModerationAuditLog(activeUniverse.id)
+          .then(setModerationAuditLog)
+          .catch(() => {}),
+      ]);
+    },
+    [activeUniverse, refreshBuzzDetail]
+  );
+
+  const refreshModerationAuditLog = useCallback(async () => {
+    if (!activeUniverse) {
+      setModerationAuditLog([]);
+      return;
+    }
+    const logs = await listUniverseModerationAuditLog(activeUniverse.id).catch(
+      () => []
+    );
+    setModerationAuditLog(logs);
+  }, [activeUniverse]);
 
   const refreshUniversePassport = useCallback(async () => {
     if (!hasActiveSession || !user || !activeUniverse) {
@@ -556,15 +979,25 @@ export function AuthUniverseProvider({
       clientVisitKey?: string | null;
     }) => {
       if (!hasActiveSession || !user || !activeUniverse) return;
-      await ensureSharedEncounterPointer(
+      const ptr = await ensureSharedEncounterPointer(
         input.conceptIds,
         input.mode,
         input.focusDisciplineId,
         input.clientVisitKey
       );
-      await refreshBuzzForConcepts(input.conceptIds);
+      await Promise.all([
+        refreshBuzzForConcepts(input.conceptIds),
+        ptr ? refreshBuzzDetail(ptr.amalgamationId) : Promise.resolve(),
+      ]);
     },
-    [hasActiveSession, user, activeUniverse, ensureSharedEncounterPointer, refreshBuzzForConcepts]
+    [
+      hasActiveSession,
+      user,
+      activeUniverse,
+      ensureSharedEncounterPointer,
+      refreshBuzzForConcepts,
+      refreshBuzzDetail,
+    ]
   );
 
   const syncEvaluationToActiveUniverse = useCallback(
@@ -590,6 +1023,7 @@ export function AuthUniverseProvider({
       });
       await Promise.all([
         refreshBuzzForConcepts(input.conceptIds),
+        refreshBuzzDetail(ptr.amalgamationId),
         refreshActivityAndLineage(),
       ]);
       return {
@@ -602,6 +1036,7 @@ export function AuthUniverseProvider({
       activeUniverse,
       ensureSharedEncounterPointer,
       refreshBuzzForConcepts,
+      refreshBuzzDetail,
       refreshActivityAndLineage,
     ]
   );
@@ -767,6 +1202,14 @@ export function AuthUniverseProvider({
     clearPendingInviteToken,
     sharedBuzz,
     sharedEvidence,
+    sharedBuzzDetail,
+    universeBornConcepts,
+    moderationAuditLog,
+    heartbeatStatus,
+    audioEnabled,
+    toggleAudioEnabled,
+    latestDiscoveryBlip,
+    dismissLatestDiscoveryBlip,
     activityEvents,
     unreadActivityCount,
     sharedLineage,
@@ -793,6 +1236,16 @@ export function AuthUniverseProvider({
     refreshBuzzForConcepts,
     refreshActivityAndLineage,
     refreshUniversePassport,
+    refreshBuzzDetail,
+    refreshUniverseConcepts,
+    resolveSharedDeepLink,
+    proposeNameInUniverse,
+    withdrawNameInUniverse,
+    postCommentInUniverse,
+    approveBirthInUniverse,
+    reportContentInUniverse,
+    moderateContentInUniverse,
+    refreshModerationAuditLog,
     markEventsRead,
     markAllActivityRead,
     migrateLocalHistory,

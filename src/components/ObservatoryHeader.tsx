@@ -13,9 +13,14 @@ import {
   ShieldCheck,
   Sparkles,
   UserCheck,
+  Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import { useMotion } from "@/contexts/MotionContext";
+import { ACOUSTIC_CUE_DESCRIPTORS } from "@/modules/audio/acousticSignatures";
+import type { SharedActivityItem } from "@/modules/supabase/types";
 import { cn } from "@/lib/utils";
 
 export type ObservatoryTab =
@@ -32,6 +37,7 @@ interface ObservatoryHeaderProps {
   onOpenAuth: () => void;
   onOpenUniverses: () => void;
   onOpenActivityCenter: () => void;
+  onInspectDiscoveryBlip?: (event: SharedActivityItem) => void;
   historyCount: number;
   evaluationCount: number;
 }
@@ -61,6 +67,7 @@ export function ObservatoryHeader({
   onOpenAuth,
   onOpenUniverses,
   onOpenActivityCenter,
+  onInspectDiscoveryBlip,
   historyCount,
   evaluationCount,
 }: ObservatoryHeaderProps) {
@@ -72,6 +79,11 @@ export function ObservatoryHeader({
     participationState,
     activeUniverse,
     unreadActivityCount,
+    heartbeatStatus,
+    audioEnabled,
+    toggleAudioEnabled,
+    latestDiscoveryBlip,
+    dismissLatestDiscoveryBlip,
   } = useAuthUniverse();
 
   return (
@@ -119,13 +131,13 @@ export function ObservatoryHeader({
                 Amalgamator
               </span>
               <span className="font-mono-meta rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-medium tracking-wider text-amber-200 uppercase">
-                M1.1
+                M1.2
               </span>
             </div>
             <p className="hidden whitespace-nowrap text-[11px] text-slate-400 sm:block">
               {activeUniverse
-                ? `The Art of Exploration · ${activeUniverse.name}`
-                : "The Art of Exploration · Living Observatory"}
+                ? `The Buzz and the Birth · ${activeUniverse.name}`
+                : "The Buzz and the Birth · Living Observatory"}
             </p>
           </div>
         </button>
@@ -201,19 +213,68 @@ export function ObservatoryHeader({
           </button>
 
           {/* The Buzz Activity Center Bell */}
+          {/* Optional Acoustic Signatures Toggle (Default OFF, B03) */}
+          <button
+            type="button"
+            onClick={() => {
+              toggleAudioEnabled().catch(() => {});
+            }}
+            aria-pressed={audioEnabled}
+            aria-label={
+              audioEnabled
+                ? "Acoustic discovery tones enabled — click to mute"
+                : "Acoustic discovery tones muted (default off) — click to enable"
+            }
+            title={
+              audioEnabled
+                ? "Discovery soundscape: ON (Recognition, Convergence, Birth tones)"
+                : "Discovery soundscape: OFF (default) — click to enable synthesized tones"
+            }
+            className={cn(
+              "flex items-center justify-center rounded-lg border p-1.5 text-xs transition-colors",
+              audioEnabled
+                ? "border-amber-300/45 bg-amber-300/14 text-amber-200"
+                : "border-slate-400/20 bg-slate-900/70 text-slate-400 hover:border-slate-400/35 hover:text-slate-200"
+            )}
+          >
+            {audioEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {/* Upper-Right Discovery Blip & Activity Center Bell (B02 + B03) */}
           <button
             type="button"
             onClick={onOpenActivityCenter}
             aria-label="Open Activity Center"
-            title="The Buzz — Shared Activity Center"
+            title={
+              activeUniverse
+                ? `The Buzz — Shared Activity Center (${heartbeatStatus === "live" ? "Realtime live" : "10s heartbeat"})`
+                : "The Buzz — Activity Center & Soundscape"
+            }
             className={cn(
               "relative flex items-center justify-center rounded-lg border p-1.5 text-xs transition-colors",
-              unreadActivityCount > 0
-                ? "border-amber-300/45 bg-amber-300/14 text-amber-100"
-                : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
+              latestDiscoveryBlip?.cue === "birth"
+                ? "border-emerald-400/60 bg-emerald-500/18 text-emerald-100 shadow-[0_0_16px_-3px_rgba(52,211,153,0.65)]"
+                : latestDiscoveryBlip?.cue === "convergence"
+                  ? "border-sky-400/55 bg-sky-400/18 text-sky-100 shadow-[0_0_16px_-3px_rgba(56,189,248,0.55)]"
+                  : unreadActivityCount > 0
+                    ? "border-amber-300/45 bg-amber-300/14 text-amber-100"
+                    : "border-slate-400/20 bg-slate-900/70 text-slate-300 hover:border-slate-400/35 hover:text-slate-100"
             )}
           >
             <Bell className="h-3.5 w-3.5" />
+            {activeUniverse && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute bottom-0.5 left-0.5 h-1.5 w-1.5 rounded-full",
+                  heartbeatStatus === "live" ? "bg-emerald-400" : "bg-sky-400"
+                )}
+              />
+            )}
             {unreadActivityCount > 0 && (
               <span className="font-mono-meta absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-slate-950">
                 {unreadActivityCount}
@@ -291,6 +352,79 @@ export function ObservatoryHeader({
         <Compass /> Can we teach the conditions of discovery without prescribing
         what must be discovered?
       </div>
+
+      {/* Workstream B03: Non-intrusive Upper-Right Discovery Blip Toast (Visual equivalent for all cues; never reveals peer verdicts) */}
+      {latestDiscoveryBlip && activeUniverse && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto fixed top-16 right-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-amber-300/35 bg-[#0c1426]/95 p-3 shadow-2xl backdrop-blur-md"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full",
+                    latestDiscoveryBlip.cue === "birth"
+                      ? "bg-emerald-400"
+                      : latestDiscoveryBlip.cue === "convergence"
+                        ? "bg-sky-400"
+                        : "bg-amber-300"
+                  )}
+                />
+                <span className="font-mono-meta text-[10px] font-semibold tracking-wider text-amber-200 uppercase">
+                  {latestDiscoveryBlip.cue !== "silent"
+                    ? ACOUSTIC_CUE_DESCRIPTORS[latestDiscoveryBlip.cue].visualBadgeText
+                    : "Universe Activity"}
+                </span>
+              </div>
+              <p className="text-xs leading-snug text-slate-100">
+                {latestDiscoveryBlip.event.summary ||
+                  "New discovery activity in your universe."}
+              </p>
+              {latestDiscoveryBlip.event.targetMasked && (
+                <p className="text-[11px] leading-snug text-slate-400">
+                  Universe-level signal — configuration identity stays concealed
+                  until your independent evaluation.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={dismissLatestDiscoveryBlip}
+              aria-label="Dismiss discovery notification"
+              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-2.5 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={dismissLatestDiscoveryBlip}
+              className="rounded-lg border border-slate-400/20 px-2.5 py-1 text-[11px] text-slate-300 hover:text-slate-100"
+            >
+              Later
+            </button>
+            {onInspectDiscoveryBlip &&
+              (latestDiscoveryBlip.event.amalgamationId ||
+                latestDiscoveryBlip.event.canonicalConceptKey) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ev = latestDiscoveryBlip.event;
+                    dismissLatestDiscoveryBlip();
+                    onInspectDiscoveryBlip(ev);
+                  }}
+                  className="rounded-lg border border-amber-300/45 bg-amber-300/18 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-300/25"
+                >
+                  Open amalgamation
+                </button>
+              )}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

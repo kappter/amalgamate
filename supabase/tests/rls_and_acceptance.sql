@@ -215,15 +215,9 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
 
-  SELECT count(*) INTO v_count
-  FROM public.activity_events ae
-  LEFT JOIN public.notification_read_states nrs
-    ON nrs.activity_event_id = ae.id AND nrs.user_id = v_user_a
-  WHERE ae.universe_id = v_univ.id
-    AND ae.target_user_id = v_user_a
-    AND ae.actor_user_id = v_user_b
-    AND nrs.id IS NULL;
-  ASSERT v_count >= 2, format('Expected unread notifications for A from B (join + evaluation), got %s', v_count);
+  -- After M1.2 epistemic hardening, clients read activity ONLY via get_universe_activity_since
+  v_count := (public.get_universe_activity_since(v_univ.id, NULL, 50) ->> 'unread_count')::integer;
+  ASSERT v_count >= 2, format('Expected unread notifications for A from B (join + evaluation) via RPC, got %s', v_count);
 
   -- ==========================================================================
   -- Step 7 & 8 (Participant B): Introduce 3rd concept (Accretion) & shared lineage
@@ -278,8 +272,18 @@ BEGIN
   ASSERT v_count = 0, 'SECURITY BREACH: Outsider C read pioneer proposals!';
   SELECT count(*) INTO v_count FROM public.conception_notes WHERE universe_id = v_univ.id;
   ASSERT v_count = 0, 'SECURITY BREACH: Outsider C read conception notes!';
-  SELECT count(*) INTO v_count FROM public.activity_events WHERE universe_id = v_univ.id;
-  ASSERT v_count = 0, 'SECURITY BREACH: Outsider C read activity events!';
+  -- Direct table SELECT on activity_events MUST be denied (42501) for Outsider C
+  v_c_error := false;
+  BEGIN
+    PERFORM 1 FROM public.activity_events WHERE universe_id = v_univ.id;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_c_error := true;
+  END;
+  ASSERT v_c_error = true, 'SECURITY BREACH: Outsider C was not denied direct SELECT on activity_events!';
+  -- Outsider C must also see 0 rows in sanitized universe_heartbeat_pulses
+  SELECT count(*) INTO v_count FROM public.universe_heartbeat_pulses WHERE universe_id = v_univ.id;
+  ASSERT v_count = 0, 'SECURITY BREACH: Outsider C read universe_heartbeat_pulses!';
+  v_c_error := false;
 
   -- Outsider C calling Buzz RPC must raise authorization exception
   BEGIN
@@ -704,7 +708,735 @@ BEGIN
   ASSERT v_passport_outsider_blocked = true, 'Outsider C was not blocked by get_my_universe_passport_summary';
 
   EXECUTE 'RESET ROLE';
-  RAISE NOTICE 'ALL MILESTONE 1 + 1.1 POSTGRESQL MIGRATION, RLS, SECURITY, EVIDENCE, REVISITS & BADGE ASSERTIONS PASSED!';
+
+  -- ==========================================================================
+  -- MILESTONE 1.2 ("THE BUZZ AND THE BIRTH") ACCEPTANCE TESTS (B01 - B08)
+  -- ==========================================================================
+  DECLARE
+    v_m12_enc_a jsonb;
+    v_m12_enc_b jsonb;
+    v_m12_amalg_id uuid;
+    v_m12_ver_id uuid;
+    v_m12_univ2 public.universes;
+    v_m12_enc_u2 jsonb;
+    v_m12_eval_a1 jsonb;
+    v_m12_eval_a2 jsonb;
+    v_m12_eval_b jsonb;
+    v_m12_name_a jsonb;
+    v_m12_name_b jsonb;
+    v_m12_name_b_withdraw jsonb;
+    v_m12_comment_a jsonb;
+    v_m12_comment_b jsonb;
+    v_m12_buzz_b_before jsonb;
+    v_m12_buzz_b_after jsonb;
+    v_m12_buzz_b_quarantined jsonb;
+    v_m12_buzz_b_restored jsonb;
+    v_m12_heartbeat_before jsonb;
+    v_m12_heartbeat_after jsonb;
+    v_m12_birth_1 jsonb;
+    v_m12_birth_2 jsonb;
+    v_m12_born_key text;
+    v_m12_universe_concepts jsonb;
+    v_m12_subsequent_enc jsonb;
+    v_m12_audit jsonb;
+    v_m12_deeplink jsonb;
+    v_m12_blocked boolean;
+    v_m12_birth_events integer;
+  BEGIN
+    -- B01: Persistent universe-specific identity (Alice & Bob encounter reversed order -> same amalgamation_id)
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_enc_a := public.record_shared_encounter(
+      v_univ.id,
+      ARRAY['concept_phys_resonance', 'concept_mus_counterpoint'],
+      'random',
+      NULL,
+      'm12_visit_a1'
+    );
+    v_m12_amalg_id := (v_m12_enc_a ->> 'amalgamation_id')::uuid;
+    v_m12_ver_id := (v_m12_enc_a ->> 'amalgamation_version_id')::uuid;
+    ASSERT (v_m12_enc_a ->> 'encounter_event_id') IS NOT NULL, 'Expected distinct encounter_event_id';
+
+    -- Separate universe must produce an independent amalgamation_id for the exact same canonical pair
+    v_m12_univ2 := public.create_private_universe('M1.2 Second Independent Universe', 'Divergent ecosystem', '1.0.0');
+    v_m12_enc_u2 := public.record_shared_encounter(
+      v_m12_univ2.id,
+      ARRAY['concept_phys_resonance', 'concept_mus_counterpoint'],
+      'random',
+      NULL,
+      'm12_visit_u2'
+    );
+    ASSERT (v_m12_enc_u2 ->> 'amalgamation_id')::uuid <> v_m12_amalg_id,
+      'Different universes MUST maintain independent amalgamation identities';
+
+    -- Bob encounters reversed concept order in Universe 1 -> MUST resolve to exact same amalgamation_id!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_enc_b := public.record_shared_encounter(
+      v_univ.id,
+      ARRAY['concept_mus_counterpoint', 'concept_phys_resonance'],
+      'random',
+      NULL,
+      'm12_visit_b1'
+    );
+    ASSERT (v_m12_enc_b ->> 'amalgamation_id')::uuid = v_m12_amalg_id,
+      'Reversed-order encounter by Bob must resolve to Alice''s exact universe amalgamation_id';
+    ASSERT (v_m12_enc_b ->> 'reused_existing')::boolean = true,
+      'Expected reused_existing = true for second participant';
+
+    -- Alice evaluates as potentially_novel_meaningful (1st recognizer), proposes a name, and posts a comment
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_eval_a1 := public.submit_shared_evaluation(
+      v_univ.id,
+      v_m12_ver_id,
+      'potentially_novel_meaningful',
+      'continue_investigating',
+      4,
+      'Acoustic resonance paired with polyphonic voice independence.',
+      true
+    );
+    ASSERT (v_m12_eval_a1 ->> 'convergence_reached')::boolean = false,
+      'Single participant recognition must NOT emit convergence';
+    ASSERT (v_m12_eval_a1 ->> 'distinct_recognizers')::integer = 1,
+      'Expected 1 distinct recognizer after Alice';
+
+    -- Alice re-evaluating MUST NOT artificially inflate convergence!
+    v_m12_eval_a2 := public.submit_shared_evaluation(
+      v_univ.id,
+      v_m12_ver_id,
+      'potentially_novel_meaningful',
+      'consider_crystallization',
+      5,
+      'Confirmed after reflection.',
+      false
+    );
+    ASSERT (v_m12_eval_a2 ->> 'convergence_reached')::boolean = false,
+      'Repeated evaluation by same participant MUST NOT trigger convergence';
+    ASSERT (v_m12_eval_a2 ->> 'distinct_recognizers')::integer = 1,
+      'Repeated evaluation by same participant MUST keep distinct_recognizers = 1';
+
+    v_m12_name_a := public.propose_amalgamation_name(
+      v_univ.id,
+      v_m12_amalg_id,
+      'Resonant Counterpoint',
+      'Captures coupled harmonic interference across independent melodic lines.'
+    );
+    ASSERT (v_m12_name_a ->> 'proposed_name') = 'Resonant Counterpoint', 'Expected proposed name saved';
+
+    v_m12_comment_a := public.post_amalgamation_comment(
+      v_univ.id,
+      v_m12_amalg_id,
+      'Worth exploring sympathetic string acoustics in Baroque counterpoint.',
+      v_m12_ver_id
+    );
+    ASSERT (v_m12_comment_a ->> 'id') IS NOT NULL, 'Expected Alice comment persisted';
+
+    -- B04 & B05 Blindness: Before Bob evaluates, Alice's comment, peer name, and convergence MUST stay concealed!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    SELECT count(*) INTO v_count
+    FROM public.amalgamation_comments
+    WHERE amalgamation_id = v_m12_amalg_id;
+    ASSERT v_count = 0, format('Bob saw %s comments via direct RLS before evaluating!', v_count);
+
+    SELECT count(*) INTO v_count
+    FROM public.proposed_names
+    WHERE amalgamation_id = v_m12_amalg_id;
+    ASSERT v_count = 0, format('Bob saw %s peer proposed names via direct RLS before evaluating!', v_count);
+
+    -- Bob CAN propose his OWN name before evaluating without seeing Alice's!
+    v_m12_name_b := public.propose_amalgamation_name(
+      v_univ.id,
+      v_m12_amalg_id,
+      'Harmonic Loom',
+      'Independent naming impression before seeing peers.'
+    );
+    v_m12_buzz_b_before := public.get_amalgamation_buzz_detail(v_univ.id, v_m12_amalg_id);
+    ASSERT (v_m12_buzz_b_before ->> 'unlocked')::boolean = false,
+      'Buzz detail must remain locked for Bob before evaluation';
+    ASSERT jsonb_array_length(v_m12_buzz_b_before -> 'comments') = 0,
+      'Comments must be empty before Bob evaluates';
+    ASSERT jsonb_array_length(v_m12_buzz_b_before -> 'proposed_names') = 0,
+      'Peer proposed names must stay concealed before Bob evaluates';
+    ASSERT jsonb_array_length(v_m12_buzz_b_before -> 'my_proposed_names') = 1,
+      'Bob must still see his own independently proposed name';
+
+    -- Bob CANNOT post a comment before evaluating!
+    v_m12_blocked := false;
+    BEGIN
+      PERFORM public.post_amalgamation_comment(v_univ.id, v_m12_amalg_id, 'Premature comment', v_m12_ver_id);
+    EXCEPTION WHEN OTHERS THEN
+      v_m12_blocked := true;
+    END;
+    ASSERT v_m12_blocked = true, 'Bob was allowed to comment before evaluating!';
+
+    -- Heartbeat check before Bob evaluates: masks outcome-revealing summary!
+    v_m12_heartbeat_before := public.get_universe_activity_since(v_univ.id, NULL, 50);
+    ASSERT (v_m12_heartbeat_before ->> 'unread_count')::integer > 0,
+      'Bob should have unread activity from Alice';
+
+    -- Bob independently evaluates as potentially_novel_meaningful -> CONVERGENCE REACHED!
+    v_m12_eval_b := public.submit_shared_evaluation(
+      v_univ.id,
+      v_m12_ver_id,
+      'potentially_novel_meaningful',
+      'consider_crystallization',
+      5,
+      'Independently see strong generative potential here.',
+      false
+    );
+    ASSERT (v_m12_eval_b ->> 'convergence_reached')::boolean = true,
+      'Second independent recognizer MUST emit convergence_reached = true';
+    ASSERT (v_m12_eval_b ->> 'distinct_recognizers')::integer = 2,
+      'Expected distinct_recognizers = 2';
+
+    -- Now Buzz detail unlocks BOTH names, Alice's comment, and review_ready = true!
+    v_m12_buzz_b_after := public.get_amalgamation_buzz_detail(v_univ.id, v_m12_amalg_id);
+    ASSERT (v_m12_buzz_b_after ->> 'unlocked')::boolean = true, 'Buzz detail must unlock after Bob evaluates';
+    ASSERT jsonb_array_length(v_m12_buzz_b_after -> 'proposed_names') = 2,
+      format('Expected 2 proposed names after unlock, got %s', jsonb_array_length(v_m12_buzz_b_after -> 'proposed_names'));
+    ASSERT jsonb_array_length(v_m12_buzz_b_after -> 'comments') = 1,
+      'Expected Alice comment visible after unlock';
+    ASSERT (v_m12_buzz_b_after -> 'convergence' ->> 'review_ready')::boolean = true,
+      'Expected review_ready = true once 2 distinct participants independently recognized potential';
+
+    -- Bob posts a comment and withdraws a temporary proposed name (retaining naming history!)
+    v_m12_comment_b := public.post_amalgamation_comment(
+      v_univ.id,
+      v_m12_amalg_id,
+      'Agree the acoustic interference mechanism is fascinating to model.',
+      v_m12_ver_id
+    );
+    v_m12_name_b_withdraw := public.withdraw_proposed_name(v_univ.id, (v_m12_name_b ->> 'id')::uuid);
+    ASSERT (v_m12_name_b_withdraw ->> 'status') = 'withdrawn', 'Withdrawn name must keep status=withdrawn in history';
+
+    -- Deep link resolver works for Bob in Universe 1
+    v_m12_deeplink := public.get_shared_amalgamation_by_id(v_univ.id, v_m12_amalg_id);
+    ASSERT (v_m12_deeplink ->> 'amalgamation_id')::uuid = v_m12_amalg_id, 'Deep link must resolve exact amalgamation';
+
+    -- Unauthorized actions by ordinary participant Bob MUST FAIL (birth & moderation)
+    v_m12_blocked := false;
+    BEGIN
+      PERFORM public.approve_conceptual_birth(
+        v_univ.id,
+        v_m12_amalg_id,
+        (v_m12_name_a ->> 'id')::uuid,
+        'Unauthorized birth attempt by participant.',
+        'music',
+        'Should fail'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_m12_blocked := true;
+    END;
+    ASSERT v_m12_blocked = true, 'Ordinary participant Bob MUST NOT authorize conceptual birth';
+
+    v_m12_blocked := false;
+    BEGIN
+      PERFORM public.moderate_shared_content(
+        v_univ.id,
+        'comment',
+        (v_m12_comment_a ->> 'id')::uuid,
+        'quarantine',
+        'Unauthorized moderation'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      v_m12_blocked := true;
+    END;
+    ASSERT v_m12_blocked = true, 'Ordinary participant Bob MUST NOT quarantine content';
+
+    -- Bob reports a comment (allowed for evaluated member)
+    PERFORM public.report_shared_content(
+      v_univ.id,
+      'comment',
+      (v_m12_comment_a ->> 'id')::uuid,
+      'other',
+      'Testing stewardship report flow'
+    );
+
+    -- Outsider C (Mallory) MUST be completely isolated from Universe 1 deep links, comments, names, heartbeat, concepts!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_c::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    SELECT count(*) INTO v_count FROM public.amalgamation_comments WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'Outsider C saw private comments!';
+    SELECT count(*) INTO v_count FROM public.proposed_names WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'Outsider C saw private proposed names!';
+    SELECT count(*) INTO v_count FROM public.conceptual_births WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'Outsider C saw private conceptual births!';
+    SELECT count(*) INTO v_count FROM public.moderation_audit_log WHERE universe_id = v_univ.id;
+    ASSERT v_count = 0, 'Outsider C saw moderation audit log!';
+
+    v_m12_blocked := false;
+    BEGIN
+      PERFORM public.get_shared_amalgamation_by_id(v_univ.id, v_m12_amalg_id);
+    EXCEPTION WHEN OTHERS THEN
+      v_m12_blocked := true;
+    END;
+    ASSERT v_m12_blocked = true, 'Outsider C was not blocked on cross-universe deep link!';
+
+    -- Alice (Owner) checks incremental heartbeat, quarantines & restores Bob's comment, and approves Conceptual Birth!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_heartbeat_after := public.get_universe_activity_since(v_univ.id, NULL, 50);
+    ASSERT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_m12_heartbeat_after -> 'events') ev
+      WHERE ev ->> 'event_type' = 'convergence_reached'
+        AND ev ->> 'sound_cue' = 'convergence'
+    ), 'Expected convergence_reached event with convergence sound cue in Alice heartbeat';
+
+    -- B08 Quarantine -> hidden from Bob's reads -> Restore -> visible again!
+    PERFORM public.moderate_shared_content(
+      v_univ.id,
+      'comment',
+      (v_m12_comment_b ->> 'id')::uuid,
+      'quarantine',
+      'Temporary quarantine test'
+    );
+
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    v_m12_buzz_b_quarantined := public.get_amalgamation_buzz_detail(v_univ.id, v_m12_amalg_id);
+    ASSERT jsonb_array_length(v_m12_buzz_b_quarantined -> 'comments') = 1,
+      'Quarantined comment MUST be hidden from normal participant reads';
+
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    PERFORM public.moderate_shared_content(
+      v_univ.id,
+      'comment',
+      (v_m12_comment_b ->> 'id')::uuid,
+      'restore',
+      'Verified legitimate academic discussion'
+    );
+
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    v_m12_buzz_b_restored := public.get_amalgamation_buzz_detail(v_univ.id, v_m12_amalg_id);
+    ASSERT jsonb_array_length(v_m12_buzz_b_restored -> 'comments') = 2,
+      'Restored comment MUST reappear in participant reads';
+
+    -- B07 Authorized Conceptual Birth (Transactional & Idempotent)
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_birth_1 := public.approve_conceptual_birth(
+      v_univ.id,
+      v_m12_amalg_id,
+      (v_m12_name_a ->> 'id')::uuid,
+      'An emergent compositional principle uniting physical acoustic resonance with independent polyphonic voice leading.',
+      'music',
+      'Admitted after independent convergence and review.'
+    );
+    ASSERT (v_m12_birth_1 ->> 'already_born')::boolean = false, 'First birth must create new concept';
+    v_m12_born_key := v_m12_birth_1 ->> 'born_concept_stable_key';
+    ASSERT v_m12_born_key LIKE 'born_%', 'Born concept must receive a stable key';
+
+    -- Idempotency: second call returns already_born=true and does NOT emit duplicate birth event!
+    v_m12_birth_2 := public.approve_conceptual_birth(
+      v_univ.id,
+      v_m12_amalg_id,
+      (v_m12_name_a ->> 'id')::uuid,
+      'Duplicate attempt',
+      'music',
+      'Should be idempotent'
+    );
+    ASSERT (v_m12_birth_2 ->> 'already_born')::boolean = true, 'Second birth call must be idempotent';
+    ASSERT (v_m12_birth_2 ->> 'born_concept_id') = (v_m12_birth_1 ->> 'born_concept_id'),
+      'Idempotent birth must return the exact same born_concept_id';
+
+    -- Verify exactly 1 conceptual_birth event exists (via RPC for authenticated member AND table check as owner)
+    v_m12_heartbeat_after := public.get_universe_activity_since(v_univ.id, NULL, 60);
+    SELECT count(*) INTO v_m12_birth_events
+    FROM jsonb_array_elements(v_m12_heartbeat_after -> 'events') ev
+    WHERE ev ->> 'event_type' = 'conceptual_birth'
+      AND (ev ->> 'amalgamation_id')::uuid = v_m12_amalg_id
+      AND ev ->> 'sound_cue' = 'birth';
+    ASSERT v_m12_birth_events = 1, format('Expected exactly 1 birth event via RPC, got %s', v_m12_birth_events);
+
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO v_m12_birth_events
+    FROM public.activity_events
+    WHERE universe_id = v_univ.id
+      AND amalgamation_id = v_m12_amalg_id
+      AND event_type = 'conceptual_birth';
+    ASSERT v_m12_birth_events = 1, format('Expected exactly 1 birth event in activity_events, got %s', v_m12_birth_events);
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    -- Verify born concept is strictly universe-scoped (NOT promoted to global seed bank!)
+    SELECT count(*) INTO v_count
+    FROM public.concepts
+    WHERE stable_key = v_m12_born_key AND universe_id IS NULL;
+    ASSERT v_count = 0, 'Born concept MUST NOT be promoted into the global seed bank!';
+
+    -- Audit log has approve_birth, quarantine, and restore entries
+    v_m12_audit := public.list_moderation_audit_log(v_univ.id, 20);
+    ASSERT jsonb_array_length(v_m12_audit) >= 3, 'Expected >= 3 moderation audit entries';
+
+    -- Bob lists universe concepts -> sees born concept -> pairs it in a SUBSEQUENT ENCOUNTER!
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_m12_universe_concepts := public.list_universe_concepts(v_univ.id);
+    ASSERT jsonb_array_length(v_m12_universe_concepts) >= 1,
+      'Bob must see newly born concept in list_universe_concepts';
+
+    v_m12_subsequent_enc := public.record_shared_encounter(
+      v_univ.id,
+      ARRAY[v_m12_born_key, 'concept_cs_feedback_loop'],
+      'random',
+      NULL,
+      'm12_born_reuse_1'
+    );
+    ASSERT (v_m12_subsequent_enc ->> 'amalgamation_id') IS NOT NULL,
+      'Newly born concept MUST be usable in subsequent universe encounters!';
+
+    EXECUTE 'RESET ROLE';
+  END;
+
+  -- ==========================================================================
+  -- Milestone 1.2 Adversarial Epistemic-Independence & Realtime Security Suite
+  --   S1: Direct table access bypass on public.activity_events blocked (42501)
+  --   S2: Forged birth, convergence, recognition, pulse & pioneer inserts blocked
+  --   S3: Realtime publication excludes raw activity_events; publishes only
+  --       sanitized universe_heartbeat_pulses with zero target/verdict columns
+  --   S4: Pre-evaluation target/actor/outcome masking in get_universe_activity_since
+  --       for recognition_recorded & convergence_reached, with unmasking only
+  --       after independent evaluation, while preserving all 3 acoustic cues
+  -- ==========================================================================
+  DECLARE
+    v_user_d uuid := gen_random_uuid();
+    v_invite_d jsonb;
+    v_blind_enc jsonb;
+    v_blind_amalg_id uuid;
+    v_blind_ver_id uuid;
+    v_blind_key text;
+    v_d_heartbeat_before jsonb;
+    v_d_heartbeat_after jsonb;
+    v_denied boolean := false;
+    v_bad_cols integer := 0;
+    v_pulse_count integer := 0;
+    v_leaked_events integer := 0;
+    v_masked_recog_count integer := 0;
+    v_masked_conv_count integer := 0;
+    v_unmasked_after_count integer := 0;
+    v_birth_visible_count integer := 0;
+  BEGIN
+    -- Provision 3rd universe member D (un-evaluated blind observer)
+    EXECUTE 'RESET ROLE';
+    INSERT INTO auth.users (id, email, raw_user_meta_data, is_anonymous)
+    VALUES (v_user_d, 'david@example.edu', '{"display_name":"David Observer"}', false);
+    INSERT INTO public.profiles (id, display_name, is_anonymous)
+    VALUES (v_user_d, 'David Observer', false)
+    ON CONFLICT (id) DO NOTHING;
+
+    -- Owner A invites D into v_univ and starts a fresh configuration A_blind
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_invite_d := public.create_universe_invitation(v_univ.id, 'participant', 2, 24, 'Blind Observer Invite');
+    v_blind_enc := public.record_shared_encounter(
+      v_univ.id,
+      ARRAY['concept_phys_entropy', 'concept_phys_buoyancy'],
+      'random',
+      NULL,
+      'sec_blind_a1'
+    );
+    v_blind_amalg_id := (v_blind_enc ->> 'amalgamation_id')::uuid;
+    v_blind_ver_id := (v_blind_enc ->> 'amalgamation_version_id')::uuid;
+    v_blind_key := v_blind_enc ->> 'canonical_concept_key';
+
+    -- Alice recognizes A_blind (emits recognition_recorded), proposes a name, and comments
+    PERFORM public.submit_shared_evaluation(
+      v_univ.id,
+      v_blind_ver_id,
+      'potentially_novel_meaningful',
+      'continue_investigating',
+      5,
+      'Mutualistic commons governance dynamics.',
+      true
+    );
+    PERFORM public.propose_amalgamation_name(
+      v_univ.id,
+      v_blind_amalg_id,
+      'Symbiotic Commons',
+      'Captures biological mutualism applied to shared resource stewardship.'
+    );
+    PERFORM public.post_amalgamation_comment(
+      v_univ.id,
+      v_blind_amalg_id,
+      'Strong structural parallel to Ostrom polycentric governance.',
+      v_blind_ver_id
+    );
+
+    -- Bob independently recognizes A_blind (emits convergence_reached!)
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    PERFORM public.submit_shared_evaluation(
+      v_univ.id,
+      v_blind_ver_id,
+      'potentially_novel_meaningful',
+      'consider_crystallization',
+      5,
+      'Independently converged on novel institutional mutualism.',
+      false
+    );
+
+    -- David joins v_univ (valid authenticated member who has NOT evaluated A_blind!)
+    EXECUTE 'RESET ROLE';
+    PERFORM set_config('request.jwt.claim.sub', v_user_d::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    PERFORM public.accept_universe_invitation(v_invite_d ->> 'token');
+
+    -- S1: Direct SELECT bypass on public.activity_events MUST fail with insufficient_privilege
+    v_denied := false;
+    BEGIN
+      PERFORM * FROM public.activity_events WHERE universe_id = v_univ.id;
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S1): Authenticated member read public.activity_events directly!';
+
+    -- S2a: Direct INSERT forging conceptual_birth on activity_events MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.activity_events (
+        universe_id, actor_user_id, event_type, amalgamation_id,
+        canonical_concept_key, summary, metadata
+      ) VALUES (
+        v_univ.id, v_user_d, 'conceptual_birth', v_blind_amalg_id,
+        v_blind_key, 'Forged Conceptual Birth', jsonb_build_object('sound_cue', 'birth')
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2a): Member forged conceptual_birth into activity_events!';
+
+    -- S2b: Direct INSERT forging convergence_reached on activity_events MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.activity_events (
+        universe_id, actor_user_id, event_type, amalgamation_id,
+        canonical_concept_key, summary, metadata
+      ) VALUES (
+        v_univ.id, v_user_d, 'convergence_reached', v_blind_amalg_id,
+        v_blind_key, 'Forged Convergence', jsonb_build_object('sound_cue', 'convergence', 'distinct_recognizers_reached', 99)
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2b): Member forged convergence_reached into activity_events!';
+
+    -- S2c: Direct INSERT forging recognition_recorded on activity_events MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.activity_events (
+        universe_id, actor_user_id, event_type, amalgamation_id,
+        canonical_concept_key, summary, metadata
+      ) VALUES (
+        v_univ.id, v_user_d, 'recognition_recorded', v_blind_amalg_id,
+        v_blind_key, 'Forged Recognition', jsonb_build_object('sound_cue', 'recognition')
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2c): Member forged recognition_recorded into activity_events!';
+
+    -- S2d: Direct INSERT forging sanitized Realtime pulse on universe_heartbeat_pulses MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.universe_heartbeat_pulses (universe_id, pulse_kind, sound_cue)
+      VALUES (v_univ.id, 'birth', 'birth');
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2d): Member forged a Realtime pulse into universe_heartbeat_pulses!';
+
+    -- S2e: Direct INSERT forging verified pioneer_proposals MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.pioneer_proposals (
+        universe_id, amalgamation_id, amalgamation_version_id, canonical_concept_key,
+        proposer_user_id, is_verified_universe_first, rationale
+      ) VALUES (
+        v_univ.id, v_blind_amalg_id, v_blind_ver_id, v_blind_key,
+        v_user_d, true, 'Forged pioneer claim'
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2e): Member forged a verified pioneer proposal!';
+
+    -- S2f: Direct INSERT forging conceptual_births MUST fail
+    v_denied := false;
+    BEGIN
+      INSERT INTO public.conceptual_births (
+        universe_id, amalgamation_id, amalgamation_version_id, canonical_concept_key,
+        born_concept_id, accepted_name, definition, discipline_id, approved_by
+      ) VALUES (
+        v_univ.id, v_blind_amalg_id, v_blind_ver_id, v_blind_key,
+        gen_random_uuid(), 'Forged Birth', 'Forged definition bypassing governance.', 'custom', v_user_d
+      );
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_denied := true;
+    END;
+    ASSERT v_denied = true, 'ADVERSARIAL BREACH (S2f): Member forged a conceptual_births row!';
+
+    -- S3: Realtime publication & sanitized pulse verification
+    -- Member D CAN read sanitized pulses in own universe (proving Realtime RLS visibility works!)
+    SELECT count(*) INTO v_pulse_count
+    FROM public.universe_heartbeat_pulses
+    WHERE universe_id = v_univ.id
+      AND sound_cue IN ('recognition', 'convergence', 'birth');
+    ASSERT v_pulse_count >= 3,
+      format('Expected >= 3 sanitized Realtime pulses (recognition/convergence/birth) visible to member D, got %s', v_pulse_count);
+
+    -- Verify all 3 original acoustic cues are represented in universe_heartbeat_pulses
+    ASSERT EXISTS (SELECT 1 FROM public.universe_heartbeat_pulses WHERE universe_id = v_univ.id AND sound_cue = 'recognition'),
+      'Missing recognition acoustic cue pulse in universe_heartbeat_pulses';
+    ASSERT EXISTS (SELECT 1 FROM public.universe_heartbeat_pulses WHERE universe_id = v_univ.id AND sound_cue = 'convergence'),
+      'Missing convergence acoustic cue pulse in universe_heartbeat_pulses';
+    ASSERT EXISTS (SELECT 1 FROM public.universe_heartbeat_pulses WHERE universe_id = v_univ.id AND sound_cue = 'birth'),
+      'Missing birth acoustic cue pulse in universe_heartbeat_pulses';
+
+    -- Check catalog metadata as owner: no raw activity_events policies, no raw activity_events in supabase_realtime,
+    -- universe_heartbeat_pulses IS in supabase_realtime and has ZERO target/verdict/actor/metadata columns!
+    EXECUTE 'RESET ROLE';
+    ASSERT NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'activity_events'
+        AND policyname IN ('activity_events_select_member', 'activity_events_insert_self')
+    ), 'ADVERSARIAL BREACH (S1): Legacy permissive activity_events RLS policies still exist!';
+
+    ASSERT NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = 'activity_events'
+    ), 'ADVERSARIAL BREACH (S3): Raw public.activity_events is STILL published in supabase_realtime!';
+
+    ASSERT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = 'universe_heartbeat_pulses'
+    ), 'Expected sanitized public.universe_heartbeat_pulses to be registered in supabase_realtime!';
+
+    SELECT count(*) INTO v_bad_cols
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'universe_heartbeat_pulses'
+      AND column_name NOT IN ('id', 'universe_id', 'pulse_kind', 'sound_cue', 'server_recorded_at');
+    ASSERT v_bad_cols = 0,
+      format('ADVERSARIAL BREACH (S3): universe_heartbeat_pulses contains %s unexpected columns!', v_bad_cols);
+
+    -- S4: Pre-evaluation target/actor/outcome leakage check in get_universe_activity_since for David
+    PERFORM set_config('request.jwt.claim.sub', v_user_d::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+
+    v_d_heartbeat_before := public.get_universe_activity_since(v_univ.id, NULL, 60);
+
+    -- Zero events for un-evaluated configurations may reveal A_blind's amalgamation_id,
+    -- canonical_concept_key, proposed name, or raw metadata!
+    SELECT count(*) INTO v_leaked_events
+    FROM jsonb_array_elements(v_d_heartbeat_before -> 'events') ev
+    WHERE ev ->> 'event_type' IN (
+            'recognition_recorded',
+            'convergence_reached',
+            'pioneer_proposal_recorded',
+            'evaluation_recorded',
+            'name_proposed',
+            'comment_posted',
+            'evidence_submitted',
+            'evidence_reported'
+          )
+      AND (
+        ev ->> 'amalgamation_id' IS NOT NULL
+        OR ev ->> 'amalgamation_version_id' IS NOT NULL
+        OR ev ->> 'canonical_concept_key' IS NOT NULL
+        OR ev ->> 'actor_user_id' IS NOT NULL
+        OR ev ->> 'target_user_id' IS NOT NULL
+        OR (ev -> 'metadata') IS NOT NULL
+        OR COALESCE((ev ->> 'target_masked')::boolean, false) = false
+        OR position('Symbiotic Commons' in COALESCE(ev ->> 'summary', '')) > 0
+        OR position(v_blind_key in COALESCE(ev ->> 'summary', '')) > 0
+      );
+    ASSERT v_leaked_events = 0,
+      format('ADVERSARIAL BREACH (S4): %s pre-evaluation events leaked target/actor/metadata to un-evaluated member David!', v_leaked_events);
+
+    -- Yet universe-level recognition AND convergence announcements + acoustic cues ARE preserved!
+    SELECT count(*) INTO v_masked_recog_count
+    FROM jsonb_array_elements(v_d_heartbeat_before -> 'events') ev
+    WHERE ev ->> 'event_type' = 'recognition_recorded'
+      AND ev ->> 'sound_cue' = 'recognition'
+      AND ev ->> 'amalgamation_id' IS NULL
+      AND (ev ->> 'target_masked')::boolean = true;
+    ASSERT v_masked_recog_count >= 1,
+      'Expected masked universe-level recognition_recorded event with recognition sound_cue for David';
+
+    SELECT count(*) INTO v_masked_conv_count
+    FROM jsonb_array_elements(v_d_heartbeat_before -> 'events') ev
+    WHERE ev ->> 'event_type' = 'convergence_reached'
+      AND ev ->> 'sound_cue' = 'convergence'
+      AND ev ->> 'amalgamation_id' IS NULL
+      AND (ev ->> 'target_masked')::boolean = true;
+    ASSERT v_masked_conv_count >= 1,
+      'Expected masked universe-level convergence_reached event with convergence sound_cue for David';
+
+    -- Admitted conceptual_birth IS visible with target + birth cue even to David!
+    SELECT count(*) INTO v_birth_visible_count
+    FROM jsonb_array_elements(v_d_heartbeat_before -> 'events') ev
+    WHERE ev ->> 'event_type' = 'conceptual_birth'
+      AND ev ->> 'sound_cue' = 'birth'
+      AND ev ->> 'amalgamation_id' IS NOT NULL
+      AND (ev ->> 'target_masked')::boolean = false;
+    ASSERT v_birth_visible_count = 1,
+      format('Expected admitted conceptual_birth to remain visible with birth cue for David, got %s', v_birth_visible_count);
+
+    -- Now David independently evaluates A_blind -> events for A_blind immediately unmask!
+    PERFORM public.submit_shared_evaluation(
+      v_univ.id,
+      v_blind_ver_id,
+      'insufficient_information',
+      'continue_investigating',
+      3,
+      'Interesting analogy; needs further boundary conditions.',
+      false
+    );
+
+    v_d_heartbeat_after := public.get_universe_activity_since(v_univ.id, NULL, 60);
+    SELECT count(*) INTO v_unmasked_after_count
+    FROM jsonb_array_elements(v_d_heartbeat_after -> 'events') ev
+    WHERE ev ->> 'event_type' IN ('recognition_recorded', 'convergence_reached')
+      AND (ev ->> 'amalgamation_id')::uuid = v_blind_amalg_id
+      AND ev ->> 'canonical_concept_key' = v_blind_key
+      AND (ev ->> 'caller_has_evaluated')::boolean = true
+      AND (ev ->> 'target_masked')::boolean = false;
+    ASSERT v_unmasked_after_count >= 2,
+      format('Expected recognition & convergence events for A_blind to unmask after David evaluates, got %s', v_unmasked_after_count);
+
+    EXECUTE 'RESET ROLE';
+  END;
+
+  RAISE NOTICE 'ALL MILESTONE 1 + 1.1 + 1.2 + ADVERSARIAL EPISTEMIC-INDEPENDENCE SECURITY ASSERTIONS PASSED!';
 END;
 $$;
 

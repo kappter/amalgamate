@@ -56,6 +56,8 @@ import {
   loadLocalUniverseState,
   saveLocalUniverseState,
 } from "@/modules/persistence";
+import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
+import { ALL_DISCIPLINES } from "@/modules/concept-banks";
 import type {
   Amalgamation,
   AmalgamationVersion,
@@ -150,6 +152,16 @@ export interface AmalgamatorContextValue {
     role?: ConstituentRole;
     rationale?: string;
   }) => { concept: Concept; version: AmalgamationVersion } | null;
+  localProposedNames: Record<
+    string,
+    { name: string; rationale: string; updatedAt: string }
+  >;
+  setLocalProposedName: (
+    canonicalConceptKey: string,
+    name: string,
+    rationale?: string
+  ) => void;
+  clearLocalProposedName: (canonicalConceptKey: string) => void;
   selectEncounter: (amalgamationId: string, versionId?: string) => void;
   exportLocalHistory: () => string;
   importLocalHistory: (jsonText: string) => void;
@@ -158,11 +170,30 @@ export interface AmalgamatorContextValue {
 
 const AmalgamatorContext = createContext<AmalgamatorContextValue | null>(null);
 
+const LOCAL_PROPOSED_NAMES_KEY = "amalgamator.localProposedNames.v1";
+const VALID_DISCIPLINE_IDS = new Set<string>(ALL_DISCIPLINES.map((d) => d.id));
+
+function loadLocalProposedNames(): Record<
+  string,
+  { name: string; rationale: string; updatedAt: string }
+> {
+  try {
+    if (typeof window === "undefined") return {};
+    const raw = window.localStorage.getItem(LOCAL_PROPOSED_NAMES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function AmalgamatorProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const { activeUniverse, universeBornConcepts } = useAuthUniverse();
   const [state, setState] = useState<LocalUniverseState>(() => {
     const loaded = loadLocalUniverseState();
     // Seed a welcoming first encounter on clean boot without fabricating any evaluations
@@ -208,6 +239,9 @@ export function AmalgamatorProvider({
   const [lastUnlockedBadges, setLastUnlockedBadges] = useState<
     ParticipationBadgeDefinition[]
   >([]);
+  const [localProposedNames, setLocalProposedNames] = useState<
+    Record<string, { name: string; rationale: string; updatedAt: string }>
+  >(() => loadLocalProposedNames());
 
   const clearCompassNotice = useCallback(() => setCompassNotice(null), []);
   const clearLastUnlockedBadges = useCallback(
@@ -237,14 +271,90 @@ export function AmalgamatorProvider({
     );
   }, [state]);
 
+  const setLocalProposedName = useCallback(
+    (canonicalConceptKey: string, name: string, rationale = "") => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setLocalProposedNames((prev) => {
+        const next = {
+          ...prev,
+          [canonicalConceptKey]: {
+            name: trimmed.slice(0, 120),
+            rationale: rationale.trim().slice(0, 500),
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        try {
+          window.localStorage.setItem(
+            LOCAL_PROPOSED_NAMES_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const clearLocalProposedName = useCallback((canonicalConceptKey: string) => {
+    setLocalProposedNames((prev) => {
+      const next = { ...prev };
+      delete next[canonicalConceptKey];
+      try {
+        window.localStorage.setItem(
+          LOCAL_PROPOSED_NAMES_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Workstream B07: Universe-born concepts become reusable in future encounters
+  // strictly within the originating universe (never promoted into the global seed bank).
+  const activeUniverseConcepts = useMemo<Concept[]>(() => {
+    if (!activeUniverse || universeBornConcepts.length === 0) return [];
+    return universeBornConcepts.map((item) => {
+      const discipline: DisciplineId = VALID_DISCIPLINE_IDS.has(item.disciplineId)
+        ? (item.disciplineId as DisciplineId)
+        : "custom";
+      return {
+        id: item.stableKey,
+        name: item.name,
+        discipline,
+        subtopic: item.originAmalgamationId
+          ? "Born in Universe"
+          : item.subtopic || "Universe Concept",
+        definition: item.definition,
+        difficulty: "foundational",
+        bankId: `universe:${activeUniverse.id}`,
+        bankVersion: "1.0.0",
+        version: 1,
+        source: "user_proposed",
+        createdAt: item.createdAt,
+      };
+    });
+  }, [activeUniverse, universeBornConcepts]);
+
+  const mergedExtraConcepts = useMemo(() => {
+    if (activeUniverseConcepts.length === 0) return state.customConcepts;
+    const seen = new Set(state.customConcepts.map((c) => c.id));
+    const additions = activeUniverseConcepts.filter((c) => !seen.has(c.id));
+    return [...additions, ...state.customConcepts];
+  }, [activeUniverseConcepts, state.customConcepts]);
+
   const catalog = useMemo(
-    () => buildConceptCatalog(state.customConcepts, SAILBOAT_CONCEPT_LIST),
-    [state.customConcepts]
+    () => buildConceptCatalog(mergedExtraConcepts, SAILBOAT_CONCEPT_LIST),
+    [mergedExtraConcepts]
   );
 
   const allConcepts = useMemo(
-    () => getAllAvailableConcepts(state.customConcepts),
-    [state.customConcepts]
+    () => getAllAvailableConcepts(mergedExtraConcepts),
+    [mergedExtraConcepts]
   );
 
   const activeAmalgamation = useMemo(() => {
@@ -1052,6 +1162,9 @@ export function AmalgamatorProvider({
     reportLocalEvidence,
     accreteExistingConcept,
     accreteCustomConcept,
+    localProposedNames,
+    setLocalProposedName,
+    clearLocalProposedName,
     selectEncounter,
     exportLocalHistory,
     importLocalHistory,

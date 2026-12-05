@@ -1,0 +1,112 @@
+erDiagram
+    PROFILES ||--o{ UNIVERSES : owns
+    PROFILES ||--o{ UNIVERSE_MEMBERSHIPS : joins
+    UNIVERSES ||--o{ UNIVERSE_MEMBERSHIPS : has
+    UNIVERSES ||--o{ UNIVERSE_INVITATIONS : issues
+    UNIVERSES ||--o| UNIVERSE_GOVERNANCE_CONFIGS : configures
+
+    DISCIPLINES ||--o{ CONCEPTS : categorizes
+    CONCEPT_BANKS ||--o{ CONCEPTS : provides
+    UNIVERSES ||--o{ CONCEPTS : scopes_born_concepts
+
+    UNIVERSES ||--o{ AMALGAMATIONS : hosts
+    AMALGAMATIONS ||--o{ AMALGAMATION_VERSIONS : versions
+    AMALGAMATION_VERSIONS ||--o{ AMALGAMATION_CONSTITUENTS : includes
+    CONCEPTS ||--o{ AMALGAMATION_CONSTITUENTS : referenced_by
+
+    AMALGAMATIONS ||--o{ ENCOUNTER_VISITS : logs_revisits
+    AMALGAMATION_VERSIONS ||--o{ EVALUATIONS : evaluated_by
+    AMALGAMATIONS ||--o{ PIONEER_CLAIMS : pioneer_by
+    AMALGAMATION_VERSIONS ||--o{ CONCEPTION_NOTES : private_notes
+
+    AMALGAMATIONS ||--o{ EXISTENCE_EVIDENCE : evidenced_by
+    EXISTENCE_EVIDENCE ||--o{ EVIDENCE_REPORTS : flagged_by
+
+    AMALGAMATIONS ||--o{ AMALGAMATION_COMMENTS : discussed_via
+    AMALGAMATIONS ||--o{ PROPOSED_NAMES : named_via
+    AMALGAMATIONS ||--o| CONCEPTUAL_BIRTHS : births
+    PROPOSED_NAMES ||--o| CONCEPTUAL_BIRTHS : accepted_name
+    CONCEPTS ||--o| CONCEPTUAL_BIRTHS : born_concept
+
+    UNIVERSES ||--o{ ACTIVITY_EVENTS : internal_rpc_only
+    UNIVERSES ||--o{ UNIVERSE_HEARTBEAT_PULSES : sanitized_realtime_pulses
+    ACTIVITY_EVENTS ||--o{ NOTIFICATION_READ_STATES : read_by
+    BADGE_DEFINITIONS ||--o{ PARTICIPANT_BADGES : awards
+
+    UNIVERSES ||--o{ CONTENT_REPORTS : stewardship_reports
+    UNIVERSES ||--o{ MODERATION_AUDIT_LOG : audit_trail
+    UNIVERSES ||--o{ LOCAL_IMPORT_RUNS : imports
+
+    AMALGAMATIONS {
+        uuid id PK "Persistent Universe Identity (B01)"
+        uuid universe_id FK
+        text root_canonical_key "UNIQUE live per universe"
+        text mode
+        timestamptz server_recorded_at
+    }
+
+    AMALGAMATION_COMMENTS {
+        uuid id PK "Table 23 (B04)"
+        uuid universe_id FK
+        uuid amalgamation_id FK
+        uuid author_user_id FK
+        text body "Plain text 2..1500 chars"
+        text moderation_status "visible|quarantined"
+        timestamptz server_recorded_at
+    }
+
+    PROPOSED_NAMES {
+        uuid id PK "Table 24 (B05)"
+        uuid universe_id FK
+        uuid amalgamation_id FK
+        uuid proposer_user_id FK
+        text proposed_name "2..120 chars"
+        text status "proposed|accepted|rejected|withdrawn"
+        text moderation_status "visible|quarantined"
+    }
+
+    UNIVERSE_GOVERNANCE_CONFIGS {
+        uuid universe_id PK "Table 25 (B06/B07)"
+        int min_distinct_participants
+        int min_potential_recognizers
+        numeric min_potential_ratio
+        boolean require_explicit_admin_approval
+    }
+
+    CONCEPTUAL_BIRTHS {
+        uuid id PK "Table 26 (B07)"
+        uuid universe_id FK
+        uuid amalgamation_id UK "Idempotent 1 birth/amalgamation"
+        uuid born_concept_id UK "Reusable universe concept"
+        uuid accepted_name_id FK
+        uuid approved_by FK
+        jsonb provenance_snapshot
+        timestamptz birth_recorded_at
+    }
+
+    CONTENT_REPORTS {
+        uuid id PK "Table 27 (B08)"
+        uuid universe_id FK
+        text target_type "comment|proposed_name"
+        uuid target_id
+        uuid reporter_user_id FK
+        text reason
+    }
+
+    MODERATION_AUDIT_LOG {
+        uuid id PK "Table 28 (B08)"
+        uuid universe_id FK
+        uuid actor_user_id FK
+        text action "quarantine|restore|birth_approve|governance_update"
+        text target_type
+        uuid target_id
+        timestamptz server_recorded_at
+    }
+
+    UNIVERSE_HEARTBEAT_PULSES {
+        uuid id PK "Table 29 (Sanitized Realtime)"
+        uuid universe_id FK
+        text pulse_kind "activity|recognition|convergence|birth"
+        text sound_cue "silent|recognition|convergence|birth"
+        timestamptz server_recorded_at
+    }
