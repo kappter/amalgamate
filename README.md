@@ -172,3 +172,12 @@ These are proposals, not implementation claims. Complete live M1 multi-user acce
 Milestone 1 (**First Contact**) deployed from main (initial M1 commit `c47299e`). Live registration and private universe creation observed; persistent evaluations, multi-user interaction and evidence submission remain to be verified. Existing design documents in `/docs` remain untouched as the vision source of truth. No license has yet been selected.
 
 **Embrace the random. Investigate the relationship. Preserve the journey.**
+
+## December 5: Recognition, convergence and birth
+
+- [Founder revelations](docs/journal/2026-12-05_REVELATIONS.md)
+- [Candidate foundational laws](docs/PRINCIPLES.md#december-5-candidate-laws-pending-founder-ratification)
+- [M1.2: The Buzz and the Birth](docs/milestones/M1.2_THE_BUZZ_AND_THE_BIRTH.md)
+- [M1.3: The Curator's Observatory](docs/milestones/M1.3_THE_CURATORS_OBSERVATORY.md)
+
+M1.1 source pushed to main at `ccf5f0f`; production acceptance remains unverified here. New milestones are proposed, not implemented. M1.3 provisionally precedes Curricular Atlas (M1.4); earlier Actually Report backlog remains open.
