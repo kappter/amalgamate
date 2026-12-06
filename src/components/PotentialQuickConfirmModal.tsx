@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Sparkles, X, ArrowUpRight, Compass } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DEFAULT_RATIONALE_MAX_CHARS } from "@/modules/evaluations";
 import type { Concept } from "@/modules/types";
 
@@ -37,6 +38,8 @@ export const PotentialQuickConfirmModal: React.FC<
 }) => {
   const [rationale, setRationale] = useState("");
   const [markAsPioneer, setMarkAsPioneer] = useState(false);
+  const originRef = useRef<HTMLElement | null>(null);
+  const handingOffFocusRef = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -45,37 +48,51 @@ export const PotentialQuickConfirmModal: React.FC<
     }
   }, [open]);
 
-  if (!open) return null;
-
   const remainingChars = DEFAULT_RATIONALE_MAX_CHARS - rationale.length;
   const exceedsLimit = remainingChars < 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="potential-confirm-title"
-      data-testid="potential-confirm-modal"
-    >
-      <div className="w-full max-w-md rounded-2xl border border-amber-400/35 bg-slate-950/95 shadow-[0_24px_70px_rgba(2,6,23,0.85)] overflow-hidden">
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <DialogContent
+        aria-labelledby="potential-confirm-title"
+        data-testid="potential-confirm-modal"
+        data-no-swipe="true"
+        showCloseButton={false}
+        className="top-auto bottom-3 left-1/2 w-[calc(100%-1.5rem)] max-w-md translate-x-[-50%] translate-y-0 gap-0 overflow-y-auto max-h-[calc(100dvh-1.5rem)] rounded-2xl border border-amber-400/35 bg-slate-950/95 p-0 shadow-[0_24px_70px_rgba(2,6,23,0.85)] sm:top-1/2 sm:bottom-auto sm:max-w-md sm:translate-y-[-50%]"
+        onOpenAutoFocus={() => {
+          // Capture before Radix moves focus. A swipe has no focusable trigger,
+          // so its keyboard return point is the equivalent Potential button.
+          const active = document.activeElement;
+          originRef.current = active instanceof HTMLElement && active !== document.body
+            ? active
+            : document.querySelector<HTMLElement>('[data-testid="quick-potential-btn"]');
+          handingOffFocusRef.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // Full Buzz deliberately transfers focus into its drawer instead.
+          if (!handingOffFocusRef.current && originRef.current?.isConnected) {
+            originRef.current.focus({ preventScroll: true });
+          }
+        }}
+      >
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-800/80 bg-amber-400/[0.06]">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
               <Sparkles className="w-4 h-4" />
             </span>
             <div>
-              <h2
+              <DialogTitle
                 id="potential-confirm-title"
                 className="text-sm font-semibold text-slate-100"
               >
                 Mark as Potential?
-              </h2>
-              <p className="text-[11px] text-amber-200/80">
+              </DialogTitle>
+              <DialogDescription className="text-[11px] text-amber-200/80">
                 {triggerSource === "swipe_up"
                   ? "Swipe-up captured — confirm to record independent judgment"
                   : "Confirm Potentially Novel & Meaningful judgment"}
-              </p>
+              </DialogDescription>
             </div>
           </div>
           <button
@@ -155,7 +172,10 @@ export const PotentialQuickConfirmModal: React.FC<
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1">
             <button
               type="button"
-              onClick={onOpenFullBuzz}
+              onClick={() => {
+                handingOffFocusRef.current = true;
+                onOpenFullBuzz();
+              }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-slate-100 hover:bg-slate-800/80 cursor-pointer"
             >
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -182,7 +202,7 @@ export const PotentialQuickConfirmModal: React.FC<
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

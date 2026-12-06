@@ -11,9 +11,10 @@ import {
   ALL_DISCIPLINES,
   DIFFICULTY_LABELS,
   getDisciplineMeta,
-  searchConcepts,
+  getAllAvailableConcepts,
   SEED_DISCIPLINES,
 } from "@/modules/concept-banks";
+import { isEligibleAccretionCandidate, searchAccretionCandidates } from "@/components/accretionLibrary";
 import { CONSTITUENT_ROLES } from "@/modules/lineage";
 import type {
   AmalgamationVersion,
@@ -29,6 +30,9 @@ interface AccretionModalProps {
   onClose: () => void;
   activeVersion: AmalgamationVersion;
   customConcepts: readonly Concept[];
+  eligibleLibraryConcepts?: readonly Concept[];
+  librarySourceLabel?: string;
+  libraryEmptyReason?: string | null;
   onAccreteExisting: (input: {
     conceptId: string;
     role?: ConstituentRole;
@@ -50,6 +54,9 @@ export function AccretionModal({
   onClose,
   activeVersion,
   customConcepts,
+  eligibleLibraryConcepts,
+  librarySourceLabel = "All available concepts",
+  libraryEmptyReason,
   onAccreteExisting,
   onAccreteCustom,
 }: AccretionModalProps) {
@@ -104,15 +111,22 @@ export function AccretionModal({
     [activeVersion.constituents]
   );
 
-  const filteredConcepts = useMemo(
-    () =>
-      searchConcepts(query, {
-        discipline: disciplineFilter,
-        excludeIds: existingIds,
-        customConcepts,
-      }),
-    [query, disciplineFilter, existingIds, customConcepts]
+  const libraryConcepts = useMemo(
+    () => eligibleLibraryConcepts ?? getAllAvailableConcepts(customConcepts),
+    [eligibleLibraryConcepts, customConcepts]
   );
+  const existingIdSet = useMemo(() => new Set(existingIds), [existingIds]);
+  const filteredConcepts = useMemo(
+    () => searchAccretionCandidates(libraryConcepts, query, disciplineFilter, existingIdSet),
+    [libraryConcepts, query, disciplineFilter, existingIdSet]
+  );
+
+  useEffect(() => {
+    if (selectedConceptId && !isEligibleAccretionCandidate(selectedConceptId, libraryConcepts, existingIdSet)) {
+      setSelectedConceptId(null);
+      setError("The left source changed or this entity is already present. Choose an eligible entity from the current source.");
+    }
+  }, [selectedConceptId, libraryConcepts, existingIdSet]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -129,6 +143,10 @@ export function AccretionModal({
       if (sourceMode === "library") {
         if (!selectedConceptId) {
           setError("Select a concept from the library to introduce.");
+          return;
+        }
+        if (!isEligibleAccretionCandidate(selectedConceptId, libraryConcepts, existingIdSet)) {
+          setError("This entity is no longer available in the current left source, or is already in the amalgamation.");
           return;
         }
         onAccreteExisting({
@@ -167,7 +185,7 @@ export function AccretionModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="celestial-panel flex max-h-[90vh] max-w-2xl flex-col overflow-hidden border-violet-400/35 bg-[#0d1527] p-0 text-slate-100 sm:max-w-2xl">
+      <DialogContent data-testid="accretion-dialog" className="accretion-dialog celestial-panel flex max-h-[90vh] max-w-2xl flex-col overflow-hidden border-violet-400/35 bg-[#0d1527] p-0 text-slate-100 sm:max-w-2xl">
         <DialogHeader className="border-b border-slate-400/15 px-5 py-4 text-left">
           <div className="flex items-center gap-2">
             <GitBranch className="h-4 w-4 text-violet-300" />
@@ -209,7 +227,7 @@ export function AccretionModal({
                   : "text-slate-400 hover:text-slate-200"
               )}
             >
-              Select from Seed Library
+              Select from Left Bank
             </button>
             <button
               type="button"
@@ -232,6 +250,10 @@ export function AccretionModal({
 
           {sourceMode === "library" ? (
             <div className="space-y-3">
+              <div data-testid="accretion-source" className="rounded-lg border border-violet-400/25 bg-violet-500/10 p-3 text-xs text-violet-100">
+                <p className="font-medium break-words">{librarySourceLabel}</p>
+                <p className="mt-1 text-slate-400">Add one entity while retaining every current constituent. Existing entities are excluded; the left lock does not prevent adding.</p>
+              </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -239,7 +261,7 @@ export function AccretionModal({
                     type="search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search 100+ concepts by name, subtopic, or definition..."
+                    placeholder="Search this source by name, subtopic, or definition..."
                     aria-label="Search concepts"
                     className="w-full rounded-xl border border-slate-400/20 bg-slate-950/80 py-2 pr-3 pl-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-violet-400/60 focus:outline-none"
                   />
@@ -261,10 +283,13 @@ export function AccretionModal({
                 </select>
               </div>
 
-              <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-400/14 bg-slate-950/55 p-2">
+              <div data-testid="accretion-candidates" className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-400/14 bg-slate-950/55 p-2">
                 {filteredConcepts.length === 0 ? (
-                  <p className="px-3 py-6 text-center text-xs text-slate-400">
-                    No matching concepts found. You can switch to{" "}
+                  <div data-testid="accretion-empty-source" className="px-3 py-6 text-center text-xs text-slate-400">
+                    <p>{libraryConcepts.length === 0
+                      ? (libraryEmptyReason || "No additional entities are available in this left source. Current entities cannot be duplicated.")
+                      : "No source entities match this search or discipline filter."}</p>
+                    <p className="mt-2">The source has not been broadened automatically. Adjust Target on the Compass, or explicitly choose to{" "}
                     <button
                       type="button"
                       onClick={() => {
@@ -275,8 +300,8 @@ export function AccretionModal({
                     >
                       Propose New Concept
                     </button>{" "}
-                    to add it directly.
-                  </p>
+                    as a separate alternative.</p>
+                  </div>
                 ) : (
                   filteredConcepts.map((concept) => {
                     const disc = getDisciplineMeta(concept.discipline);
@@ -286,6 +311,9 @@ export function AccretionModal({
                         key={concept.id}
                         type="button"
                         aria-pressed={selected}
+                        data-testid="accretion-candidate"
+                        data-concept-id={concept.id}
+                        aria-label={`Add ${concept.name}`}
                         onClick={() => setSelectedConceptId(concept.id)}
                         className={cn(
                           "flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors",
@@ -459,7 +487,9 @@ export function AccretionModal({
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-violet-300"
+              data-testid="accretion-submit"
+              disabled={sourceMode === "library" && (!selectedConceptId || !isEligibleAccretionCandidate(selectedConceptId, libraryConcepts, existingIdSet))}
+              className="disabled:opacity-40 inline-flex items-center gap-1.5 rounded-xl bg-violet-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-violet-300"
             >
               <Plus className="h-4 w-4" />
               <span>Branch Configuration</span>

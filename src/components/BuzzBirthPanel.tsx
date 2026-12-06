@@ -646,7 +646,7 @@ export function BuzzBirthPanel({
                 onChange={(e) => setNameRationale(e.target.value)}
                 maxLength={500}
                 placeholder="Optional rationale for this name…"
-                className="flex-1 rounded-lg border border-slate-400/15 bg-slate-900/65 px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-amber-300/40 focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-slate-400/15 bg-slate-900/65 px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-amber-300/40 focus:outline-none"
               />
               <button
                 type="submit"

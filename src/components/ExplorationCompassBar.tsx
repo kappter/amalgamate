@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -39,6 +39,8 @@ interface ExplorationCompassBarProps {
   onToggleRightLock: () => void;
   onResetTargets: () => void;
   onCompassAction: (action: CompassAction) => void;
+  accretionNotice?: string | null;
+  onClearAccretionNotice?: () => void;
   compassNotice: string | null;
   onClearNotice: () => void;
   onOpenAccrete: () => void;
@@ -57,11 +59,14 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
   onToggleRightLock,
   onResetTargets,
   onCompassAction,
+  accretionNotice,
+  onClearAccretionNotice,
   compassNotice,
   onClearNotice,
   onOpenAccrete,
 }) => {
   const [targetingExpanded, setTargetingExpanded] = useState(false);
+  const targetingTriggerRef = useRef<HTMLButtonElement>(null);
 
   const leftPoolCount = useMemo(
     () =>
@@ -112,16 +117,26 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
   return (
     <section
       aria-label="Exploration Compass and Conceptual Targeting"
+      data-testid="exploration-compass"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && targetingExpanded) {
+          event.stopPropagation();
+          setTargetingExpanded(false);
+          targetingTriggerRef.current?.focus();
+        }
+      }}
       className="w-full max-w-4xl mx-auto px-3 sm:px-5 pt-2 pb-1"
     >
       {/* Compact Primary Bar: Left Summary | 5-Way Explore Compass | Drift & Targeting Toggle */}
-      <div className="rounded-2xl border border-slate-800/80 bg-slate-950/70 backdrop-blur-md px-3 py-2.5 shadow-[0_8px_30px_rgba(2,6,23,0.45)]">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="compass-panel rounded-2xl border border-slate-800/80 bg-slate-950/70 backdrop-blur-md px-3 py-2.5 shadow-[0_8px_30px_rgba(2,6,23,0.45)]">
+        <div data-testid="compass-core" className="compass-core flex flex-col sm:flex-row items-center justify-between gap-3">
           {/* Left-Side Target Quick Pill */}
-          <div className="w-full md:w-auto md:flex-1 flex items-center justify-between md:justify-start gap-2 min-w-0">
+          <div className="compass-side compass-side-left w-full sm:w-auto sm:flex-1 flex items-center justify-between sm:justify-start gap-2 min-w-0">
             <button
               type="button"
               onClick={onToggleLeftLock}
+              data-testid="compass-lock-left"
+              aria-label={leftTarget.locked ? "Unlock left concept" : "Lock left concept"}
               title={
                 leftTarget.locked
                   ? "Unlock left concept (shortcut: Shift+L)"
@@ -139,12 +154,12 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
               ) : (
                 <Unlock className="w-3 h-3" />
               )}
-              <span className="hidden sm:inline">Left</span>
+              <span>Left<span className="sm:hidden"> lock</span></span>
             </button>
             <button
               type="button"
               onClick={() => setTargetingExpanded((v) => !v)}
-              className="min-w-0 flex-1 md:flex-initial text-left px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-900/50 hover:border-slate-700 transition-colors cursor-pointer"
+              className="compass-side-summary min-w-0 flex-1 sm:flex-initial text-left px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-900/50 hover:border-slate-700 transition-colors cursor-pointer"
               title="Configure Left concept discipline and hierarchical level"
             >
               <div className="flex items-center gap-1.5 text-[11px] text-slate-300 truncate">
@@ -171,9 +186,9 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
           <div
             role="group"
             aria-label="Five-direction Exploration Compass"
-            className="flex items-center gap-2 shrink-0"
+            className="compass-direction-group flex items-center gap-2 shrink-0"
           >
-            <div className="grid grid-cols-3 grid-rows-3 gap-0.5 items-center justify-items-center p-1 rounded-2xl border border-slate-700/70 bg-slate-900/90 shadow-inner">
+            <div className="compass-directions grid grid-cols-3 grid-rows-3 gap-0.5 items-center justify-items-center p-1 rounded-2xl border border-slate-700/70 bg-slate-900/90 shadow-inner">
               {/* Row 1: Up (Broaden) */}
               <div />
               <button
@@ -184,7 +199,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                 data-testid="compass-up"
                 className="w-8 h-6 rounded-md flex items-center justify-center text-slate-300 hover:text-amber-200 hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <ArrowUp className="w-3.5 h-3.5" />
+                <ArrowUp className="w-3.5 h-3.5" /><span className="sm:hidden">Broaden</span>
               </button>
               <div />
 
@@ -202,7 +217,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                 data-testid="compass-left"
                 className="w-8 h-7 rounded-md flex items-center justify-center text-slate-300 hover:text-sky-200 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" /><span className="sm:hidden">Left</span>
               </button>
 
               <button
@@ -230,7 +245,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                 data-testid="compass-right"
                 className="w-8 h-7 rounded-md flex items-center justify-center text-slate-300 hover:text-sky-200 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5" /><span className="sm:hidden">Right</span>
               </button>
 
               {/* Row 3: Down (Deepen) */}
@@ -243,17 +258,18 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                 data-testid="compass-down"
                 className="w-8 h-6 rounded-md flex items-center justify-center text-slate-300 hover:text-amber-200 hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <ArrowDown className="w-3.5 h-3.5" />
+                <ArrowDown className="w-3.5 h-3.5" /><span className="sm:hidden">Deepen</span>
               </button>
               <div />
             </div>
 
             {/* Drift (unrestricted randomness) + Targeting Toggle */}
-            <div className="flex flex-col gap-1">
+            <div className="compass-extras flex flex-col gap-1">
               <button
                 type="button"
                 onClick={() => onCompassAction("drift")}
                 title="Drift: unrestricted random encounter across the full concept bank (ignores side constraints & locks)"
+                aria-label="Drift — unrestricted random encounter"
                 data-testid="compass-drift"
                 className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800 hover:border-slate-600 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer"
               >
@@ -265,6 +281,9 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                 type="button"
                 onClick={() => setTargetingExpanded((v) => !v)}
                 aria-expanded={targetingExpanded}
+                aria-controls="compass-targeting-panel"
+                aria-label="Target — configure independent concept constraints"
+                ref={targetingTriggerRef}
                 data-testid="toggle-targeting"
                 className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
                   targetingExpanded || hasActiveConstraints
@@ -279,11 +298,11 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
           </div>
 
           {/* Right-Side Target Quick Pill */}
-          <div className="w-full md:w-auto md:flex-1 flex items-center justify-between md:justify-end gap-2 min-w-0">
+          <div className="compass-side compass-side-right w-full sm:w-auto sm:flex-1 flex items-center justify-between sm:justify-end gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setTargetingExpanded((v) => !v)}
-              className="min-w-0 flex-1 md:flex-initial text-left px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-900/50 hover:border-slate-700 transition-colors cursor-pointer"
+              className="compass-side-summary min-w-0 flex-1 sm:flex-initial text-left px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-900/50 hover:border-slate-700 transition-colors cursor-pointer"
               title="Configure Right concept discipline and hierarchical level"
             >
               <div className="flex items-center gap-1.5 text-[11px] text-slate-300 truncate">
@@ -308,6 +327,8 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
             <button
               type="button"
               onClick={onToggleRightLock}
+              data-testid="compass-lock-right"
+              aria-label={rightTarget.locked ? "Unlock right concept" : "Lock right concept"}
               title={
                 rightTarget.locked
                   ? "Unlock right concept (shortcut: Shift+R)"
@@ -325,7 +346,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
               ) : (
                 <Unlock className="w-3 h-3" />
               )}
-              <span className="hidden sm:inline">Right</span>
+              <span>Right<span className="sm:hidden"> lock</span></span>
             </button>
           </div>
         </div>
@@ -333,9 +354,15 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
         {/* Expanded Independent Side Targeting Panel (E02) */}
         {targetingExpanded && (
           <div
+            id="compass-targeting-panel"
             data-testid="targeting-panel"
+            data-no-swipe="true"
             className="mt-3 pt-3 border-t border-slate-800/80 space-y-3"
           >
+            <div className="target-context grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
+              <p className="break-words">Left: {formatSideTargetSummary(leftTarget)} · {leftPoolCount} matching concepts</p>
+              <p className="break-words">Right: {formatSideTargetSummary(rightTarget)} · {rightPoolCount} matching concepts</p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Left Side Controls */}
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2.5">
@@ -345,7 +372,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                       Left Concept Target
                     </div>
                     {leftConcept && (
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-slate-500 break-words">
                         Active: {leftConcept.name}
                       </div>
                     )}
@@ -491,7 +518,7 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
                       Right Concept Target
                     </div>
                     {rightConcept && (
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-slate-500 break-words">
                         Active: {rightConcept.name}
                       </div>
                     )}
@@ -660,6 +687,13 @@ export const ExplorationCompassBar: React.FC<ExplorationCompassBarProps> = ({
           </div>
         )}
 
+        {/* In-flow feedback never covers the canvas or the stable core rows. */}
+        {accretionNotice && (
+          <div role="status" aria-live="polite" data-testid="accretion-status" className="mt-2 flex items-start justify-between gap-2 rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-xs text-violet-100 [overflow-wrap:anywhere]">
+            <span>{accretionNotice}</span>
+            {onClearAccretionNotice && <button type="button" onClick={onClearAccretionNotice} aria-label="Dismiss add-entity status" className="shrink-0 inline-flex items-center justify-center"><X className="h-3.5 w-3.5" /></button>}
+          </div>
+        )}
         {/* Boundary / Empty-Pool / Lock Notice */}
         {compassNotice && (
           <div

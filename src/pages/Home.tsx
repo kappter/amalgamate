@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getLeftBankAccretionSource, isEligibleAccretionCandidate, pickRandomAccretionCandidate } from "@/components/accretionLibrary";
 import { AccretionModal } from "@/components/AccretionModal";
 import { ActivityStrip } from "@/components/ActivityStrip";
 import { ActivityCenterModal } from "@/components/ActivityCenterModal";
@@ -52,6 +53,7 @@ import { canRevealCollectiveEvidence } from "@/modules/evidence";
 import type { SharedActivityItem } from "@/modules/supabase/types";
 import type {
   Concept,
+  ConstituentRole,
   DisciplineId,
   EvidenceDraftInput,
   EvidenceReportReason,
@@ -146,6 +148,7 @@ export default function Home() {
   );
   const [conceptionNoteDraft, setConceptionNoteDraft] = useState("");
   const [accretionOpen, setAccretionOpen] = useState(false);
+  const [accretionNotice, setAccretionNotice] = useState<{ versionId: string; message: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [universesOpen, setUniversesOpen] = useState(false);
@@ -410,6 +413,68 @@ export default function Home() {
       resolveBranchConceptIdSet(activeImportedConceptBanks, key),
     [activeImportedConceptBanks]
   );
+
+  const accretionLibrary = useMemo(
+    () => getLeftBankAccretionSource(
+      allConcepts,
+      leftTarget,
+      new Set(activeVersion?.constituents.map((constituent) => constituent.conceptId) ?? []),
+      branchConceptResolver
+    ),
+    [allConcepts, leftTarget, activeVersion, branchConceptResolver]
+  );
+
+  // Lineage currently has no MAX_CONSTITUENTS cap; its documented model permits
+  // any number of distinct concepts. Do not invent an arbitrary new limit here.
+  const commitExistingAccretion = (input: {
+    conceptId: string;
+    role?: ConstituentRole;
+    rationale?: string;
+  }) => {
+    if (!activeVersion) return;
+    const currentIds = new Set(activeVersion.constituents.map((constituent) => constituent.conceptId));
+    const currentSource = getLeftBankAccretionSource(allConcepts, leftTarget, currentIds, branchConceptResolver);
+    if (!isEligibleAccretionCandidate(input.conceptId, currentSource.pool, currentIds)) {
+      throw new Error("This entity is not eligible in the current left source, or is already in the amalgamation. Choose another source entity.");
+    }
+    const parentConceptIds = activeVersion.constituents.map((constituent) => constituent.conceptId);
+    const branched = accreteExistingConcept(input);
+    if (!branched) throw new Error("The current encounter is no longer available. No entity was added.");
+    setSelectedConceptId(input.conceptId);
+    setAccretionNotice({
+      versionId: branched.id,
+      message: `Added ${catalog.get(input.conceptId)?.name ?? "an entity"}. Existing constituents retained.`,
+    });
+    if (activeUniverse) {
+      syncBranchToActiveUniverse({
+        parentConceptIds,
+        addedConceptId: input.conceptId,
+        role: input.role,
+        accretionReason: input.rationale,
+      }).catch((error) => {
+        setAccretionNotice({
+          versionId: branched.id,
+          message: error instanceof Error ? error.message : "Added locally; shared lineage sync did not complete.",
+        });
+      });
+    }
+  };
+
+  const handleQuickAccretion = () => {
+    if (!activeVersion) return;
+    const currentIds = new Set(activeVersion.constituents.map((constituent) => constituent.conceptId));
+    const source = getLeftBankAccretionSource(allConcepts, leftTarget, currentIds, branchConceptResolver);
+    const candidate = pickRandomAccretionCandidate(source.pool);
+    if (!candidate) {
+      setAccretionNotice({ versionId: activeVersion.id, message: source.emptyReason ?? "No additional entities are available in the left source." });
+      return;
+    }
+    try {
+      commitExistingAccretion({ conceptId: candidate.id });
+    } catch (error) {
+      setAccretionNotice({ versionId: activeVersion.id, message: error instanceof Error ? error.message : "This entity could not be added." });
+    }
+  };
 
   const handleTargetBranchAndExplore = (
     side: "left" | "right" | "both",
@@ -681,7 +746,12 @@ export default function Home() {
   // Keyboard navigation & drawer shortcuts (paused inside inputs or open modals)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Locally owned dialogs (such as Stage Help) are not in Home's state.
+      // Keep shortcuts paused through their exit animation as well; Escape and
+      // focus return belong to the modal, not the encounter underneath it.
       if (
+        e.defaultPrevented ||
+        document.querySelector('[role="dialog"], dialog[open]') ||
         accretionOpen ||
         shortcutsOpen ||
         authOpen ||
@@ -907,7 +977,7 @@ export default function Home() {
       <main
         id="observatory-main"
         className={cn(
-          "mx-auto w-full flex-1 px-4 py-4 sm:px-6 sm:py-5",
+          "observatory-main mx-auto w-full flex-1 px-4 py-4 sm:px-6 sm:py-5",
           isDanceMode && activeTab === "encounter" ? "max-w-6xl" : "max-w-7xl"
         )}
       >
@@ -932,259 +1002,83 @@ export default function Home() {
 
         {activeTab === "encounter" && activeAmalgamation && activeVersion && (
           <div
-            className="space-y-4"
+            className="encounter-workspace space-y-4"
             onTouchStart={handleStageTouchStart}
             onTouchEnd={handleStageTouchEnd}
           >
-            {/* Exploration Compass (E01) + Independent Side Targeting (E02) */}
-            <div className="space-y-2">
-              <ExplorationCompassBar
-                allConcepts={allConcepts}
-                currentConcepts={currentConcepts}
-                leftTarget={leftTarget}
-                rightTarget={rightTarget}
-                branchTargetOptions={branchTargetOptions}
-                branchConceptResolver={branchConceptResolver}
-                onChangeLeftTarget={setLeftTarget}
-                onChangeRightTarget={setRightTarget}
-                onToggleLeftLock={toggleLeftLock}
-                onToggleRightLock={toggleRightLock}
-                onResetTargets={resetTargets}
-                onCompassAction={handleCompassAction}
-                compassNotice={compassNotice}
-                onClearNotice={clearCompassNotice}
-                onOpenAccrete={() => setAccretionOpen(true)}
-              />
 
-              {/* Subtle Layout Selector (The Dance vs Split) */}
-              <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 sm:px-5">
-                <div>
-                  {returnStack.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleReturnToPreviousEncounter}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-300/12 px-3 py-1 text-xs font-medium text-amber-100 transition-colors hover:bg-amber-300/20"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" />
-                      <span>
-                        Return to{" "}
-                        {returnStack[returnStack.length - 1]?.label ??
-                          "previous encounter"}
-                      </span>
-                    </button>
-                  )}
-                </div>
-                <div
-                  role="group"
-                  aria-label="Workspace layout mode"
-                  className="inline-flex rounded-xl border border-slate-400/16 bg-slate-950/70 p-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLayoutMode("dance");
-                      dispatchDrawer({ type: "close" });
-                    }}
-                    aria-pressed={isDanceMode}
-                    title="Immersive contemplation mode — concepts center stage, tools in peripheral drawers (L)"
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
-                      isDanceMode
-                        ? "bg-amber-300/15 text-amber-100"
-                        : "text-slate-400 hover:text-slate-200"
-                    )}
-                  >
-                    <Maximize2 className="h-3 w-3" />
-                    <span>The Dance</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLayoutMode("split");
-                      dispatchDrawer({ type: "close" });
-                    }}
-                    aria-pressed={!isDanceMode}
-                    title="Classic split workspace — keep panels visible beside the stage (L)"
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
-                      !isDanceMode
-                        ? "bg-amber-300/15 text-amber-100"
-                        : "text-slate-400 hover:text-slate-200"
-                    )}
-                  >
-                    <Columns2 className="h-3 w-3" />
-                    <span>Split</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* LAYOUT A: Immersive Contemplation Mode ("The Dance") — D01-D09 */}
-            {isDanceMode ? (
-              <div className="relative">
-                <OrbitalStage
-                  immersive
-                  constituents={activeVersion.constituents}
-                  catalog={catalog}
-                  selectedConceptId={selectedConceptId}
-                  investigatedIds={state.investigatedConceptIds}
-                  onSelectConcept={(id) => handleSelectConcept(id, true)}
-                  onOpenAccretion={() => setAccretionOpen(true)}
-                  versionLabel={activeVersion.label}
-                  modeLabel={
-                    activeAmalgamation.mode === "focus"
-                      ? "Focus Mode"
-                      : "Random Mode"
-                  }
-                  focusDisciplineLabel={focusMeta?.shortLabel}
-                  accretionReason={activeVersion.accretionReason}
-                  addedConceptId={activeVersion.addedConceptId}
-                  canvasConceptName={canvasConceptName}
-                  activityStrip={
-                    activeActivitySummary ? (
-                      <ActivityStrip
-                        summary={activeActivitySummary}
-                        sharedBuzz={sharedBuzz}
-                        sharedUniverseName={activeUniverse?.name ?? null}
-                        badgeProgress={badgeProgress}
-                        onOpenInvestigation={() =>
-                          dispatchDrawer({ type: "open_left" })
-                        }
-                        onOpenEvaluation={() =>
-                          dispatchDrawer({ type: "open_right" })
-                        }
-                        onOpenPotentialConfirm={() =>
-                          setPotentialConfirm({ open: true, source: "button" })
-                        }
-                        onOpenPassport={() => setActiveTab("passport")}
-                        onOpenActivityCenter={() => setActivityOpen(true)}
-                      />
-                    ) : undefined
-                  }
-                />
-
-                {/* Left Peripheral Drawer: Investigation, Moment of Conception & Lineage */}
-                <PeripheralDrawer
-                  side="left"
-                  open={openDrawer === "left"}
-                  title="Investigation & Lineage"
-                  subtitle="Definitions, conception notes, evidence, and version history"
-                  handleLabel="Investigate"
-                  handleBadge={
-                    uninspectedCount > 0
-                      ? `${uninspectedCount}`
-                      : activeVersionConceptionNotes.length > 0
-                        ? `${activeVersionConceptionNotes.length}`
-                        : null
-                  }
-                  shortcutHint="[ or ←"
-                  onToggle={() => dispatchDrawer({ type: "toggle_left" })}
-                  onClose={() => dispatchDrawer({ type: "close" })}
-                >
-                  <ConceptInspector
-                    constituents={activeVersion.constituents}
-                    catalog={catalog}
-                    selectedConceptId={selectedConceptId}
-                    investigatedIds={state.investigatedConceptIds}
-                    onSelectConcept={(id) => handleSelectConcept(id, false)}
-                  />
-
-                  <ConceptionNotesPanel
-                    version={activeVersion}
-                    notes={activeVersionConceptionNotes}
-                    draft={conceptionNoteDraft}
-                    onDraftChange={setConceptionNoteDraft}
-                    onSaveNote={handleSaveConceptionNote}
-                  />
-
-                  <EvidenceCollectionPanel
-                    unlocked={evidenceUnlocked}
-                    localEvidence={activeCanonicalEvidence}
-                    sharedEvidence={sharedEvidence}
-                    sharedUniverseName={activeUniverse?.name ?? null}
-                    onAddEvidence={handleAddStandaloneEvidence}
-                    onReportEvidence={handleReportEvidence}
-                    onOpenEvaluation={() =>
-                      dispatchDrawer({ type: "open_right" })
-                    }
-                  />
-
-                  <LineageNavigator
-                    versions={activeAmalgamationVersions}
-                    activeVersionId={activeVersion.id}
-                    evaluations={state.evaluations}
-                    catalog={catalog}
-                    onSelectVersion={(versionId) =>
-                      selectEncounter(activeAmalgamation.id, versionId)
-                    }
-                    onOpenAccretion={() => {
-                      dispatchDrawer({ type: "close" });
-                      setAccretionOpen(true);
-                    }}
-                  />
-                </PeripheralDrawer>
-
-                {/* Right Peripheral Drawer: Independent Evaluation ("The Buzz") & Contributions */}
-                <PeripheralDrawer
-                  side="right"
-                  open={openDrawer === "right"}
-                  title="Evaluation & Contributions"
-                  subtitle="Independent judgment, concise justification, and accretion"
-                  handleLabel="Evaluate"
-                  handleBadge={
-                    activeVersionEvaluations.length > 0
-                      ? activeVersionEvaluations.length
-                      : null
-                  }
-                  shortcutHint="] or →"
-                  onToggle={() => dispatchDrawer({ type: "toggle_right" })}
-                  onClose={() => dispatchDrawer({ type: "close" })}
-                >
-                  <EvaluationDeck
-                    version={activeVersion}
-                    evaluations={activeVersionEvaluations}
-                    latestEvaluation={activeLatestEvaluation}
-                    activitySummary={activeActivitySummary}
-                    sharedBuzz={sharedBuzz}
-                    sharedUniverseName={activeUniverse?.name ?? null}
-                    uninspectedCount={uninspectedCount}
-                    onSubmitEvaluation={handleSubmitEvaluation}
-                    onOpenAccretion={() => {
-                      dispatchDrawer({ type: "close" });
-                      setAccretionOpen(true);
-                    }}
-                    onOpenConceptionNotes={() =>
-                      dispatchDrawer({ type: "open_left" })
-                    }
-                  />
-
-                  <BuzzBirthPanel
-                    version={activeVersion}
-                    localProposedName={activeLocalProposedName}
-                    onSaveLocalProposedName={(name, rationale) =>
-                      setLocalProposedName(
-                        activeVersion.canonicalConceptKey,
-                        name,
-                        rationale
-                      )
-                    }
-                    onClearLocalProposedName={() =>
-                      clearLocalProposedName(activeVersion.canonicalConceptKey)
-                    }
-                  />
-                </PeripheralDrawer>
-              </div>
-            ) : (
-              /* LAYOUT B: Classic Split Workspace (Preserved Milestone 0 Option) */
-              <div className="grid gap-6 lg:grid-cols-12">
-                <div className="space-y-6 lg:col-span-7">
+            <div className={cn("grid gap-6", !isDanceMode && "lg:grid-cols-12")}>
+              <div className={cn("encounter-primary min-w-0 space-y-3 sm:space-y-6", !isDanceMode && "lg:col-span-7")}>
+                <div className="relative">
                   <OrbitalStage
+                    layoutControls={
+<div
+                role="group"
+                aria-label="Workspace layout mode"
+                className="workspace-layout inline-flex rounded-xl border border-slate-400/16 bg-slate-950/70 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMode("dance");
+                    dispatchDrawer({ type: "close" });
+                  }}
+                  aria-pressed={isDanceMode}
+                  title="Immersive contemplation mode — concepts center stage, tools in peripheral drawers (L)"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                    isDanceMode
+                      ? "bg-amber-300/15 text-amber-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  )}
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span><span className="hidden sm:inline">The </span>Dance</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMode("split");
+                    dispatchDrawer({ type: "close" });
+                  }}
+                  aria-pressed={!isDanceMode}
+                  title="Classic split workspace — keep panels visible beside the stage (L)"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                    !isDanceMode
+                      ? "bg-amber-300/15 text-amber-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  )}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  <span>Split</span>
+                </button>
+              </div>
+                    }
+                    returnControl={
+returnStack.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleReturnToPreviousEncounter}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-300/12 px-3 py-1 text-xs font-medium text-amber-100 transition-colors hover:bg-amber-300/20"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>
+                      Return to{" "}
+                      {returnStack[returnStack.length - 1]?.label ??
+                        "previous encounter"}
+                    </span>
+                  </button>
+                )
+                    }
+                    immersive={isDanceMode}
                     constituents={activeVersion.constituents}
                     catalog={catalog}
                     selectedConceptId={selectedConceptId}
                     investigatedIds={state.investigatedConceptIds}
-                    onSelectConcept={(id) => handleSelectConcept(id, false)}
-                    onOpenAccretion={() => setAccretionOpen(true)}
+                    onSelectConcept={(id) => handleSelectConcept(id, isDanceMode)}
+                    onOpenAccretion={handleQuickAccretion}
+                    onChooseAccretion={() => setAccretionOpen(true)}
                     versionLabel={activeVersion.label}
                     modeLabel={
                       activeAmalgamation.mode === "focus"
@@ -1202,6 +1096,16 @@ export default function Home() {
                           sharedBuzz={sharedBuzz}
                           sharedUniverseName={activeUniverse?.name ?? null}
                           badgeProgress={badgeProgress}
+                          onOpenInvestigation={
+                            isDanceMode
+                              ? () => dispatchDrawer({ type: "open_left" })
+                              : undefined
+                          }
+                          onOpenEvaluation={
+                            isDanceMode
+                              ? () => dispatchDrawer({ type: "open_right" })
+                              : undefined
+                          }
                           onOpenPotentialConfirm={() =>
                             setPotentialConfirm({ open: true, source: "button" })
                           }
@@ -1212,34 +1116,180 @@ export default function Home() {
                     }
                   />
 
-                  <EvaluationDeck
-                    version={activeVersion}
-                    evaluations={activeVersionEvaluations}
-                    latestEvaluation={activeLatestEvaluation}
-                    activitySummary={activeActivitySummary}
-                    sharedBuzz={sharedBuzz}
-                    sharedUniverseName={activeUniverse?.name ?? null}
-                    uninspectedCount={uninspectedCount}
-                    onSubmitEvaluation={handleSubmitEvaluation}
-                    onOpenAccretion={() => setAccretionOpen(true)}
-                  />
+                  {/* The Dance keeps its stage-edge drawers and gestures. */}
+                  {isDanceMode && (
+                    <>
+                      {/* Left Peripheral Drawer: Investigation, Moment of Conception & Lineage */}
+                      <PeripheralDrawer
+                        side="left"
+                        open={openDrawer === "left"}
+                        title="Investigation & Lineage"
+                        subtitle="Definitions, conception notes, evidence, and version history"
+                        handleLabel="Investigate"
+                        handleBadge={
+                          uninspectedCount > 0
+                            ? `${uninspectedCount}`
+                            : activeVersionConceptionNotes.length > 0
+                              ? `${activeVersionConceptionNotes.length}`
+                              : null
+                        }
+                        shortcutHint="[ or ←"
+                        onToggle={() => dispatchDrawer({ type: "toggle_left" })}
+                        onClose={() => dispatchDrawer({ type: "close" })}
+                      >
+                        <ConceptInspector
+                          constituents={activeVersion.constituents}
+                          catalog={catalog}
+                          selectedConceptId={selectedConceptId}
+                          investigatedIds={state.investigatedConceptIds}
+                          onSelectConcept={(id) => handleSelectConcept(id, false)}
+                        />
 
-                  <BuzzBirthPanel
-                    version={activeVersion}
-                    localProposedName={activeLocalProposedName}
-                    onSaveLocalProposedName={(name, rationale) =>
-                      setLocalProposedName(
-                        activeVersion.canonicalConceptKey,
-                        name,
-                        rationale
-                      )
-                    }
-                    onClearLocalProposedName={() =>
-                      clearLocalProposedName(activeVersion.canonicalConceptKey)
-                    }
+                        <ConceptionNotesPanel
+                          version={activeVersion}
+                          notes={activeVersionConceptionNotes}
+                          draft={conceptionNoteDraft}
+                          onDraftChange={setConceptionNoteDraft}
+                          onSaveNote={handleSaveConceptionNote}
+                        />
+
+                        <EvidenceCollectionPanel
+                          unlocked={evidenceUnlocked}
+                          localEvidence={activeCanonicalEvidence}
+                          sharedEvidence={sharedEvidence}
+                          sharedUniverseName={activeUniverse?.name ?? null}
+                          onAddEvidence={handleAddStandaloneEvidence}
+                          onReportEvidence={handleReportEvidence}
+                          onOpenEvaluation={() =>
+                            dispatchDrawer({ type: "open_right" })
+                          }
+                        />
+
+                        <LineageNavigator
+                          versions={activeAmalgamationVersions}
+                          activeVersionId={activeVersion.id}
+                          evaluations={state.evaluations}
+                          catalog={catalog}
+                          onSelectVersion={(versionId) =>
+                            selectEncounter(activeAmalgamation.id, versionId)
+                          }
+                          onOpenAccretion={() => {
+                            dispatchDrawer({ type: "close" });
+                            setAccretionOpen(true);
+                          }}
+                        />
+                      </PeripheralDrawer>
+
+                      {/* Right Peripheral Drawer: Independent Evaluation ("The Buzz") & Contributions */}
+                      <PeripheralDrawer
+                        side="right"
+                        open={openDrawer === "right"}
+                        title="Evaluation & Contributions"
+                        subtitle="Independent judgment, concise justification, and accretion"
+                        handleLabel="Evaluate"
+                        handleBadge={
+                          activeVersionEvaluations.length > 0
+                            ? activeVersionEvaluations.length
+                            : null
+                        }
+                        shortcutHint="] or →"
+                        onToggle={() => dispatchDrawer({ type: "toggle_right" })}
+                        onClose={() => dispatchDrawer({ type: "close" })}
+                      >
+                        <EvaluationDeck
+                          version={activeVersion}
+                          evaluations={activeVersionEvaluations}
+                          latestEvaluation={activeLatestEvaluation}
+                          activitySummary={activeActivitySummary}
+                          sharedBuzz={sharedBuzz}
+                          sharedUniverseName={activeUniverse?.name ?? null}
+                          uninspectedCount={uninspectedCount}
+                          onSubmitEvaluation={handleSubmitEvaluation}
+                          onOpenAccretion={() => {
+                            dispatchDrawer({ type: "close" });
+                            setAccretionOpen(true);
+                          }}
+                          onOpenConceptionNotes={() =>
+                            dispatchDrawer({ type: "open_left" })
+                          }
+                        />
+
+                        <BuzzBirthPanel
+                          version={activeVersion}
+                          localProposedName={activeLocalProposedName}
+                          onSaveLocalProposedName={(name, rationale) =>
+                            setLocalProposedName(
+                              activeVersion.canonicalConceptKey,
+                              name,
+                              rationale
+                            )
+                          }
+                          onClearLocalProposedName={() =>
+                            clearLocalProposedName(activeVersion.canonicalConceptKey)
+                          }
+                        />
+                      </PeripheralDrawer>
+                    </>
+                  )}
+                </div>
+
+                {/* One mounted Compass directly below the stage in both layouts. */}
+                <div data-no-swipe="true">
+                  <ExplorationCompassBar
+                    allConcepts={allConcepts}
+                    currentConcepts={currentConcepts}
+                    leftTarget={leftTarget}
+                    rightTarget={rightTarget}
+                    branchTargetOptions={branchTargetOptions}
+                    branchConceptResolver={branchConceptResolver}
+                    onChangeLeftTarget={setLeftTarget}
+                    onChangeRightTarget={setRightTarget}
+                    onToggleLeftLock={toggleLeftLock}
+                    onToggleRightLock={toggleRightLock}
+                    onResetTargets={resetTargets}
+                    onCompassAction={handleCompassAction}
+                    accretionNotice={accretionNotice?.versionId === activeVersion.id ? accretionNotice.message : null}
+                    onClearAccretionNotice={() => setAccretionNotice(null)}
+                    compassNotice={compassNotice}
+                    onClearNotice={clearCompassNotice}
+                    onOpenAccrete={() => setAccretionOpen(true)}
                   />
                 </div>
 
+                {/* Split's long panels follow the controls, never precede them on phones. */}
+                {!isDanceMode && (
+                  <div className="space-y-6">
+                    <EvaluationDeck
+                      version={activeVersion}
+                      evaluations={activeVersionEvaluations}
+                      latestEvaluation={activeLatestEvaluation}
+                      activitySummary={activeActivitySummary}
+                      sharedBuzz={sharedBuzz}
+                      sharedUniverseName={activeUniverse?.name ?? null}
+                      uninspectedCount={uninspectedCount}
+                      onSubmitEvaluation={handleSubmitEvaluation}
+                      onOpenAccretion={() => setAccretionOpen(true)}
+                    />
+
+                    <BuzzBirthPanel
+                      version={activeVersion}
+                      localProposedName={activeLocalProposedName}
+                      onSaveLocalProposedName={(name, rationale) =>
+                        setLocalProposedName(
+                          activeVersion.canonicalConceptKey,
+                          name,
+                          rationale
+                        )
+                      }
+                      onClearLocalProposedName={() =>
+                        clearLocalProposedName(activeVersion.canonicalConceptKey)
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
+              {!isDanceMode && (
                 <div className="space-y-6 lg:col-span-5">
                   <ConceptInspector
                     constituents={activeVersion.constituents}
@@ -1288,8 +1338,8 @@ export default function Home() {
                     </p>
                   </aside>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
@@ -1340,32 +1390,10 @@ export default function Home() {
           onClose={() => setAccretionOpen(false)}
           activeVersion={activeVersion}
           customConcepts={state.customConcepts}
-          onAccreteExisting={(input) => {
-            const parentConceptIds = activeVersion.constituents.map(
-              (c) => c.conceptId
-            );
-            const branched = accreteExistingConcept(input);
-            if (branched) {
-              setSelectedConceptId(input.conceptId);
-              if (activeUniverse) {
-                syncBranchToActiveUniverse({
-                  parentConceptIds,
-                  addedConceptId: input.conceptId,
-                  role: input.role,
-                  accretionReason: input.rationale,
-                }).catch((err) => {
-                  toast.error(
-                    err instanceof Error
-                      ? err.message
-                      : "Branched locally, but could not sync lineage to shared universe."
-                  );
-                });
-              }
-              toast.success(
-                `Branched ${branched.label}. Parent configuration and its evaluations remain intact.`
-              );
-            }
-          }}
+          eligibleLibraryConcepts={accretionLibrary.pool}
+          librarySourceLabel={accretionLibrary.label}
+          libraryEmptyReason={accretionLibrary.emptyReason}
+          onAccreteExisting={commitExistingAccretion}
           onAccreteCustom={(input) => {
             const result = accreteCustomConcept(input);
             if (result) {
