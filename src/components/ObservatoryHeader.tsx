@@ -7,6 +7,7 @@ import {
   History,
   Keyboard,
   Lock,
+  Menu,
   Orbit,
   PauseCircle,
   Sailboat,
@@ -17,6 +18,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { ResponsiveDisclosure } from "@/components/ResponsiveDisclosure";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import { useMotion } from "@/contexts/MotionContext";
 import { ACOUSTIC_CUE_DESCRIPTORS } from "@/modules/audio/acousticSignatures";
@@ -87,13 +89,13 @@ export function ObservatoryHeader({
   } = useAuthUniverse();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-400/15 bg-[#070b14]/88 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6 lg:flex-nowrap">
+    <header data-testid="observatory-header" className="observatory-header sticky top-0 z-40 border-b border-slate-400/15 bg-[#070b14]/88 backdrop-blur-md">
+      <div className="header-shell mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6 lg:flex-nowrap">
         {/* Brand Wordmark & Astrolabe Mark */}
         <button
           type="button"
           onClick={() => onSelectTab("encounter")}
-          className="group flex items-center gap-2.5 text-left focus-visible:rounded-lg"
+          className="header-brand group flex items-center gap-2.5 text-left focus-visible:rounded-lg"
           aria-label="Amalgamator — Return to Encounter Observatory"
         >
           <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-amber-300/35 bg-slate-900/90 shadow-[0_0_24px_-4px_rgba(229,181,103,0.45)]">
@@ -142,6 +144,15 @@ export function ObservatoryHeader({
           </div>
         </button>
 
+        <ResponsiveDisclosure
+          className="header-disclosure"
+          summaryClassName="mobile-nav-trigger"
+          label="Navigation and observatory utilities"
+          testId="mobile-navigation-toggle"
+          dismissOnOutside
+          summary={<Menu className="h-5 w-5" aria-hidden="true" />}
+        >
+        <div className="header-disclosed-content">
         {/* Primary Navigation */}
         <nav
           aria-label="Primary views"
@@ -161,7 +172,16 @@ export function ObservatoryHeader({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelectTab(item.id)}
+                onClick={(event) => {
+                  onSelectTab(item.id);
+                  if (window.innerWidth < 640) {
+                    const details = event.currentTarget.closest("details");
+                    if (details) {
+                      details.open = false;
+                      details.querySelector("summary")?.focus();
+                    }
+                  }
+                }}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
@@ -194,6 +214,7 @@ export function ObservatoryHeader({
           <button
             type="button"
             onClick={onOpenUniverses}
+            aria-label="Switch between Personal Local Universe and Shared Universes"
             title="Switch between Personal Local Universe and Shared Universes"
             className={cn(
               "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
@@ -207,7 +228,7 @@ export function ObservatoryHeader({
             ) : (
               <Lock className="h-3.5 w-3.5 text-amber-300/90" />
             )}
-            <span className="hidden max-w-[115px] truncate sm:inline">
+            <span className="header-universe-name max-w-[115px] sm:inline">
               {activeUniverse ? activeUniverse.name : "Local"}
             </span>
           </button>
@@ -286,6 +307,7 @@ export function ObservatoryHeader({
           <button
             type="button"
             onClick={onOpenAuth}
+            aria-label="Identity & Participation (Local, Guest, or Registered)"
             title="Identity & Participation (Local, Guest, or Registered)"
             className={cn(
               "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
@@ -299,7 +321,7 @@ export function ObservatoryHeader({
             )}
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden max-w-[90px] truncate lg:inline">
+            <span className="header-account-name max-w-[90px] lg:inline">
               {hasActiveSession && user
                 ? user.displayName
                 : pendingEmailConfirmation
@@ -313,6 +335,7 @@ export function ObservatoryHeader({
             type="button"
             onClick={toggleReducedMotion}
             aria-pressed={reducedMotion}
+            aria-label={reducedMotion ? "Restore living orbital motion" : "Pause living orbital motion"}
             title={
               reducedMotion
                 ? "Reduced motion enabled — click to restore living orbital motion"
@@ -346,6 +369,8 @@ export function ObservatoryHeader({
             <span className="font-mono-meta hidden sm:inline">?</span>
           </button>
         </div>
+        </div>
+        </ResponsiveDisclosure>
       </div>
 
       <div className="sr-only">

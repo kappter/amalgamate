@@ -295,3 +295,306 @@ html.reduced-motion {
 .reduced-motion * {
   transition-duration: 0.01ms !important;
 }
+
+/* Keep phone exploration controls within easy reach below the live stage.
+ * The 360px floor retains room for the existing compact orbital trajectories;
+ * this changes minimum space only, not overflow, content, or desktop sizing.
+ */
+@media (max-width: 639px) {
+  .encounter-workspace [data-living-canvas="true"] {
+    min-height: clamp(360px, 50vh, 380px);
+    min-height: clamp(360px, 50svh, 380px);
+  }
+}
+
+/* M1.3.1: one content tree, progressively disclosed phone chrome. */
+.header-disclosure {
+  min-width: 0;
+  flex: 1;
+}
+.header-disclosed-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mobile-nav-trigger,
+.activity-details-trigger {
+  display: none;
+}
+.activity-disclosure {
+  min-width: 0;
+  flex: 1;
+}
+.activity-quick-action {
+  flex-shrink: 0;
+}
+@media (min-width: 1024px) {
+  .header-disclosed-content {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 639px) {
+  /* Expanded disclosures reflow the page; collapsed header is one 44px row. */
+  .observatory-header {
+    position: relative;
+  }
+  .header-shell {
+    position: relative;
+    display: block;
+    padding: 5px 8px 6px;
+  }
+  .header-brand {
+    position: absolute;
+    top: 5px;
+    left: 8px;
+    min-height: 44px;
+    max-width: calc(100% - 64px);
+  }
+  .header-disclosure {
+    width: 100%;
+  }
+  .mobile-nav-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: auto;
+    border: 1px solid rgb(148 163 184 / 25%);
+    border-radius: 8px;
+    color: #e2e8f0;
+    cursor: pointer;
+    list-style: none;
+  }
+  .mobile-nav-trigger::-webkit-details-marker,
+  .activity-details-trigger::-webkit-details-marker {
+    display: none;
+  }
+  .header-disclosed-content {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid rgb(148 163 184 / 16%);
+  }
+  .header-disclosed-content nav {
+    order: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    overflow: visible;
+  }
+  .header-disclosed-content > div {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .header-disclosed-content button,
+  .header-disclosed-content a {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .header-disclosed-content nav button {
+    white-space: normal;
+  }
+  .header-universe-name,
+  .header-account-name {
+    display: inline;
+    max-width: none;
+    overflow-wrap: anywhere;
+  }
+  .observatory-main {
+    padding: 8px;
+  }
+  .encounter-workspace {
+    --tw-space-y-reverse: 0;
+  }
+  .encounter-primary > :not(:last-child) {
+    margin-bottom: 8px;
+  }
+  .stage-toolbar {
+    flex-wrap: nowrap;
+    min-height: 45px;
+    padding: 0 4px;
+  }
+  .stage-actions {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .stage-actions button,
+  .stage-help-dialog button,
+  .stage-help-dialog select {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .stage-actions > button,
+  .stage-actions > [data-slot="dialog-trigger"] {
+    flex: 0 0 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .workspace-layout {
+    flex-shrink: 0;
+    gap: 2px;
+    border: 0;
+    padding: 0;
+  }
+  .workspace-layout button {
+    justify-content: center;
+    padding: 0 6px;
+  }
+  .workspace-layout button svg {
+    display: none;
+  }
+  .stage-help-dialog [data-slot="dialog-close"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    top: 4px;
+    right: 4px;
+  }
+  .stage-help-dialog {
+    overflow-wrap: anywhere;
+  }
+  .stage-help-dialog [role="group"] {
+    flex-wrap: wrap;
+  }
+  .activity-strip {
+    position: relative;
+    display: block;
+    min-height: 45px;
+    padding: 0 8px;
+  }
+  .activity-quick-action {
+    position: absolute;
+    top: 0;
+    left: 8px;
+  }
+  .activity-strip button,
+  .activity-details-trigger {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .activity-quick-action button {
+    min-width: 112px;
+    justify-content: center;
+    border-radius: 8px;
+  }
+  .activity-details-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-left: 124px;
+    padding: 0 4px;
+    list-style: none;
+    cursor: pointer;
+    color: #cbd5e1;
+  }
+  .activity-details-content {
+    padding: 8px 0;
+    border-top: 1px solid rgb(148 163 184 / 16%);
+    overflow-wrap: anywhere;
+  }
+  .activity-details-content > div {
+    gap: 8px;
+  }
+  [data-testid="exploration-compass"] {
+    padding: 0;
+  }
+  .compass-panel {
+    padding: 7px;
+  }
+  .compass-core {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
+    grid-template-rows: repeat(2, minmax(44px, auto));
+    gap: 4px;
+    align-items: stretch;
+  }
+  .compass-side,
+  .compass-direction-group,
+  .compass-directions,
+  .compass-extras {
+    display: contents;
+  }
+  .compass-side-summary,
+  .compass-directions > div {
+    display: none;
+  }
+  .compass-core button {
+    width: 100%;
+    height: auto;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 2px;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .compass-directions > button {
+    grid-row: 1;
+    flex-direction: column;
+  }
+  [data-testid="compass-up"] { grid-column: 1; }
+  [data-testid="compass-left"] { grid-column: 2; }
+  [data-testid="compass-explore"] { grid-column: 3; }
+  [data-testid="compass-right"] { grid-column: 4; }
+  [data-testid="compass-down"] { grid-column: 5; }
+  [data-testid="compass-lock-left"] { grid-row: 2; grid-column: 1; flex-direction: column; }
+  [data-testid="compass-drift"] { grid-row: 2; grid-column: 2; flex-direction: column; }
+  [data-testid="toggle-targeting"] { grid-row: 2; grid-column: 3 / span 2; }
+  [data-testid="compass-lock-right"] { grid-row: 2; grid-column: 5; flex-direction: column; }
+  [data-testid="exploration-compass"] button,
+  [data-testid="exploration-compass"] select {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  [data-testid="targeting-panel"] {
+    overflow-wrap: anywhere;
+  }
+  [data-testid="targeting-panel"] select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  [data-testid="compass-notice"] {
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+  }
+  /* Existing handles remain reachable, with full touch footprints. */
+  [aria-controls^="peripheral-drawer-"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 639px) {
+  .accretion-dialog button,
+  .accretion-dialog input,
+  .accretion-dialog select,
+  .accretion-dialog textarea {
+    min-height: 44px;
+  }
+  .accretion-dialog button {
+    min-width: 44px;
+  }
+  .accretion-dialog [data-slot="dialog-close"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    top: 4px;
+    right: 4px;
+  }
+  .accretion-dialog [data-slot="dialog-header"] {
+    padding-right: 52px;
+  }
+}

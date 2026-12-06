@@ -3,6 +3,7 @@ import {
   Anchor,
   CheckCircle2,
   Eye,
+  CircleHelp,
   LayoutGrid,
   Orbit,
   Pause,
@@ -10,6 +11,7 @@ import {
   Plus,
   Tag,
 } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useMotion } from "@/contexts/MotionContext";
 import {
   DIFFICULTY_LABELS,
@@ -27,6 +29,7 @@ interface OrbitalStageProps {
   investigatedIds: readonly string[];
   onSelectConcept: (conceptId: string) => void;
   onOpenAccretion?: () => void;
+  onChooseAccretion?: () => void;
   versionLabel: string;
   modeLabel: string;
   focusDisciplineLabel?: string;
@@ -37,6 +40,8 @@ interface OrbitalStageProps {
   immersive?: boolean;
   /** Optional compact Activity Strip rendered along the bottom of the stage (D05 / Workstream F) */
   activityStrip?: React.ReactNode;
+  layoutControls?: React.ReactNode;
+  returnControl?: React.ReactNode;
   /**
    * Workstream B05: Proposed or accepted concept name — the SOLE additional
    * conceptual content permitted within the live contemplation canvas.
@@ -73,6 +78,7 @@ export function OrbitalStage({
   investigatedIds,
   onSelectConcept,
   onOpenAccretion,
+  onChooseAccretion,
   versionLabel,
   modeLabel,
   focusDisciplineLabel,
@@ -81,6 +87,8 @@ export function OrbitalStage({
   readOnlyDemo = false,
   immersive = false,
   activityStrip,
+  layoutControls,
+  returnControl,
   canvasConceptName = null,
 }: OrbitalStageProps) {
   const { reducedMotion, toggleReducedMotion } = useMotion();
@@ -234,17 +242,8 @@ export function OrbitalStage({
       ? "h-[126px] w-[138px] sm:h-[150px] sm:w-[164px]"
       : "h-[148px] w-[160px] sm:h-[178px] sm:w-[194px]";
 
-  return (
-    <section
-      aria-label="Conceptual Encounter Stage"
-      className={cn(
-        "celestial-panel relative flex flex-col overflow-hidden rounded-2xl",
-        immersive && "border-slate-400/18"
-      )}
-    >
-      {/* Stage Top Telemetry Bar — calm & minimal */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-400/12 px-4 py-2.5 sm:px-5">
-        <div className="flex flex-wrap items-center gap-2">
+  const telemetry = (
+<div className="flex flex-wrap items-center gap-2">
           <span className="font-mono-meta rounded-md border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-xs font-medium text-amber-200">
             {versionLabel}
           </span>
@@ -256,42 +255,13 @@ export function OrbitalStage({
             {bodies.length} {bodies.length === 1 ? "concept" : "concepts"}
           </span>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Explicit Stage Motion Control (Workstream A) */}
-          {viewMode === "orbital" && (
-            <button
-              type="button"
-              onClick={toggleReducedMotion}
-              aria-pressed={!reducedMotion}
-              title={
-                reducedMotion
-                  ? "Resume living orbital Dance motion"
-                  : "Pause living orbital Dance motion"
-              }
-              className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                reducedMotion
-                  ? "border-amber-300/40 bg-amber-300/12 text-amber-200"
-                  : "border-slate-400/20 bg-slate-900/75 text-slate-300 hover:text-slate-100"
-              )}
-            >
-              {reducedMotion ? (
-                <Play className="h-3 w-3" />
-              ) : (
-                <Pause className="h-3 w-3" />
-              )}
-              <span className="hidden sm:inline">
-                {reducedMotion ? "Static" : "Living"}
-              </span>
-            </button>
-          )}
-
-          {/* Optional Discipline Labels Toggle */}
-          <button
+  );
+  const labelControls = (
+<button
             type="button"
             onClick={() => setShowDisciplineLabels((prev) => !prev)}
             aria-pressed={showDisciplineLabels}
+            aria-label={showDisciplineLabels ? "Hide discipline labels" : "Show discipline labels"}
             title={
               showDisciplineLabels
                 ? "Hide discipline labels on the canvas for pure concept contemplation"
@@ -309,9 +279,9 @@ export function OrbitalStage({
               {showDisciplineLabels ? "Labels: On" : "Labels: Pure"}
             </span>
           </button>
-
-          {/* Accessible Orbital vs Stacked Cards Toggle */}
-          <div
+  );
+  const presentationControls = (
+<div
             role="group"
             aria-label="Encounter presentation mode"
             className="inline-flex rounded-lg border border-slate-400/20 bg-slate-950/70 p-0.5"
@@ -345,23 +315,103 @@ export function OrbitalStage({
               <span>Stacked</span>
             </button>
           </div>
+  );
 
+  return (
+    <section
+      aria-label="Conceptual Encounter Stage"
+      data-testid="encounter-stage"
+      className={cn(
+        "celestial-panel relative flex flex-col overflow-hidden rounded-2xl",
+        immersive && "border-slate-400/18"
+      )}
+    >
+      {/* Stable phone row; telemetry and longer settings are progressively disclosed. */}
+      <div data-testid="stage-toolbar" data-no-swipe="true" className="stage-toolbar flex flex-wrap items-center justify-between gap-2 border-b border-slate-400/12 px-4 py-2 sm:px-5">
+        <div className="hidden sm:block">{telemetry}</div>
+        <div className="stage-actions flex flex-wrap items-center gap-2">
+          {layoutControls}
+          {/* Explicit Stage Motion Control (Workstream A) */}
+          {viewMode === "orbital" && (
+            <button
+              type="button"
+              onClick={toggleReducedMotion}
+              aria-pressed={!reducedMotion}
+              aria-label={reducedMotion ? "Resume living orbital Dance motion" : "Pause living orbital Dance motion"}
+              data-testid="stage-motion"
+              title={
+                reducedMotion
+                  ? "Resume living orbital Dance motion"
+                  : "Pause living orbital Dance motion"
+              }
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                reducedMotion
+                  ? "border-amber-300/40 bg-amber-300/12 text-amber-200"
+                  : "border-slate-400/20 bg-slate-900/75 text-slate-300 hover:text-slate-100"
+              )}
+            >
+              {reducedMotion ? (
+                <Play className="h-3 w-3" />
+              ) : (
+                <Pause className="h-3 w-3" />
+              )}
+              <span className="hidden sm:inline">
+                {reducedMotion ? "Static" : "Living"}
+              </span>
+            </button>
+          )}
+          {!compactViewport && <>{labelControls}{presentationControls}</>}
           {onOpenAccretion && !readOnlyDemo && (
             <button
               type="button"
               onClick={onOpenAccretion}
+              aria-label="Add entity from left bank"
+              title="Add one random eligible entity from the left bank"
+              data-testid="add-from-left-bank"
               className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 transition-colors hover:border-violet-300/65 hover:bg-violet-500/25"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Introduce concept</span>
+              <span className="hidden sm:inline">Introduce concept</span>
             </button>
           )}
+          <Dialog>
+            <DialogTrigger asChild>
+              <button type="button" data-testid="stage-help-toggle" aria-label="Stage help and presentation settings" title="Stage help and presentation settings" className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-400/20 bg-slate-900/75 px-2.5 py-1 text-xs text-slate-300">
+                <CircleHelp className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Help</span>
+              </button>
+            </DialogTrigger>
+            <DialogContent data-testid="stage-help-dialog" data-no-swipe="true" className="stage-help-dialog max-h-[85dvh] overflow-y-auto overscroll-contain bg-[#0d1527] text-slate-100">
+              <DialogHeader className="pr-8 text-left">
+                <DialogTitle>Encounter stage</DialogTitle>
+                <DialogDescription>Investigate independently. Proximity invites interrogation, not forced connections.</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 text-sm text-slate-300">
+                {compactViewport && telemetry}
+                <p>Tap any orb to investigate its definition. Use the edge handles or swipe horizontally for Investigation and Evaluation. Swipe up, or select Potential, to open a confirmation.</p>
+                <p>The Compass broadens or deepens scope, replaces either side, or explores a fresh pair. Left and right locks are independent. Drift ignores targeting constraints and locks.</p>
+                <p>{uninspectedCount > 0 ? `${uninspectedCount} ${uninspectedCount === 1 ? "concept has" : "concepts have"} not yet been inspected. Review each definition before evaluating.` : "All concepts in this configuration have been inspected. What becomes possible—or stays separate—in proximity?"}</p>
+                {compactViewport && <div className="flex flex-wrap items-center gap-2" aria-label="Canvas settings">{labelControls}{presentationControls}</div>}
+                {accretionReason && <p><strong className="text-violet-200">Accretion rationale: </strong>{accretionReason}</p>}
+                {onChooseAccretion && !readOnlyDemo && (
+                  <div className="space-y-2">
+                    <p>The + adds one random eligible entity from your left bank or branch, retaining the current constellation. No rationale is required.</p>
+                    <DialogClose asChild>
+                      <button type="button" data-testid="choose-from-left-bank" onClick={onChooseAccretion} className="inline-flex items-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-2 text-violet-100">Choose an entity…</button>
+                    </DialogClose>
+                  </div>
+                )}
+                {returnControl}
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
       {/* Accretion Context Banner */}
       {accretionReason && (
-        <div className="border-b border-violet-400/15 bg-violet-500/8 px-4 py-2 text-xs text-violet-100 sm:px-5">
+        <div className="hidden sm:block border-b border-violet-400/15 bg-violet-500/8 px-4 py-2 text-xs text-violet-100 sm:px-5">
           <span className="font-semibold text-violet-200">
             Accretion rationale:{" "}
           </span>
@@ -639,7 +689,7 @@ export function OrbitalStage({
 
           {/* Whisper-quiet swipe/inspect hint in immersive mode */}
           {immersive && (
-            <div className="pointer-events-none absolute right-4 bottom-3 left-4 flex items-center justify-center">
+            <div className="pointer-events-none absolute right-4 bottom-3 left-4 hidden sm:flex items-center justify-center">
               <p className="rounded-full border border-slate-400/12 bg-slate-950/65 px-3 py-1 text-center text-[11px] text-slate-400 backdrop-blur-sm">
                 Tap any orb to investigate · Use edge handles or swipe for
                 Investigation &amp; Evaluation
