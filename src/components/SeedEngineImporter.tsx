@@ -167,6 +167,7 @@ const ImportedBankHierarchyExplorer: React.FC<ImportedBankTreeProps> = ({
   bank,
   onTarget,
 }) => {
+  const { channelPalette } = useAmalgamator();
   const [branchSearch, setBranchSearch] = useState("");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => {
     const initial = new Set<string>();
@@ -268,25 +269,27 @@ const ImportedBankHierarchyExplorer: React.FC<ImportedBankTreeProps> = ({
               <button
                 type="button"
                 onClick={() => onTarget("left", targetKey, shortLabel)}
-                className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-500/20 cursor-pointer"
-                title="Set Left Orb source to this branch"
+                style={{ "--channel-accent": channelPalette.A } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
+                title="Set Channel A source to this branch"
               >
-                Left Orb
+                Channel A
               </button>
               <button
                 type="button"
                 onClick={() => onTarget("right", targetKey, shortLabel)}
-                className="rounded border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-200 hover:bg-violet-500/20 cursor-pointer"
-                title="Set Right Orb source to this branch"
+                style={{ "--channel-accent": channelPalette.B } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
+                title="Set Channel B source to this branch"
               >
-                Right Orb
+                Channel B
               </button>
               {node.versionedDescendantConceptCount >= 2 && (
                 <button
                   type="button"
                   onClick={() => onTarget("both", targetKey, shortLabel)}
                   className="rounded border border-amber-400/35 bg-amber-400/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-100 hover:bg-amber-400/25 cursor-pointer"
-                  title="Explore within this branch (both orbs)"
+                  title="Explore within this branch (both channels)"
                 >
                   Within Branch
                 </button>
@@ -323,18 +326,20 @@ const ImportedBankHierarchyExplorer: React.FC<ImportedBankTreeProps> = ({
             onClick={() =>
               onTarget("left", `${bank.id}::__all__`, `${bank.bankName} (All)`)
             }
-            className="rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 cursor-pointer"
+            style={{ "--channel-accent": channelPalette.A } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
           >
-            All → Left Orb
+            All → Channel A
           </button>
           <button
             type="button"
             onClick={() =>
               onTarget("right", `${bank.id}::__all__`, `${bank.bankName} (All)`)
             }
-            className="rounded-lg border border-violet-400/35 bg-violet-500/12 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+            style={{ "--channel-accent": channelPalette.B } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
           >
-            All → Right Orb
+            All → Channel B
           </button>
           {bank.conceptCount >= 2 && (
             <button
@@ -381,16 +386,18 @@ const ImportedBankHierarchyExplorer: React.FC<ImportedBankTreeProps> = ({
                       <button
                         type="button"
                         onClick={() => onTarget("left", targetKey, shortLabel)}
-                        className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20 cursor-pointer"
+                        style={{ "--channel-accent": channelPalette.A } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
                       >
-                        Left Orb
+                        Channel A
                       </button>
                       <button
                         type="button"
                         onClick={() => onTarget("right", targetKey, shortLabel)}
-                        className="rounded border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+                        style={{ "--channel-accent": channelPalette.B } as React.CSSProperties}
+                className="channel-action rounded-lg border bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
                       >
-                        Right Orb
+                        Channel B
                       </button>
                       {node.versionedDescendantConceptCount >= 2 && (
                         <button
@@ -1030,8 +1037,8 @@ export function SeedEngineImporter({
               </h3>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
-              Target any hierarchical branch as the source of the Left Orb, Right
-              Orb, or Both Orbs to explore within branches, across branches, or
+              Target any hierarchical branch as the source of Channel A, Channel B,
+              or both channels to explore within branches, across branches, or
               across separate banks.
             </p>
           </div>

@@ -14,17 +14,17 @@ interface KeyboardShortcutsModalProps {
 }
 
 const SHORTCUTS = [
-  { key: "[ / ←", description: "Toggle Left drawer (Investigation, Notes & Lineage)" },
-  { key: "] / →", description: "Toggle Right drawer (Independent Evaluation)" },
+  { key: "[ / ←", description: "Toggle Investigation drawer (Investigation, Notes & Lineage)" },
+  { key: "] / →", description: "Toggle Evaluation drawer (Independent Evaluation)" },
   { key: "Esc", description: "Dismiss open drawer or dialog" },
   { key: "N", description: "Explore: next encounter respecting active targets & locks (Compass Center)" },
-  { key: "D", description: "Drift: unrestricted random encounter across the full concept bank" },
+  { key: "D", description: "Drift: ignore source filters across the full bank; preserve individual locks" },
   { key: "Alt + ↑ / ↓", description: "Broaden / Deepen conceptual hierarchy scope (Compass Up/Down)" },
-  { key: "Alt + ← / →", description: "Replace Left / Right concept independently (Compass Left/Right)" },
-  { key: "Shift + L / R", description: "Lock or unlock Left / Right concept" },
+  { key: "Alt + ← / →", description: "Replace an unlocked Channel A / Channel B constituent" },
+  { key: "Shift + L / R", description: "Lock or unlock foundational A1 / B1; other locks are in Stage Help" },
   { key: "P", description: "Select Potential & open lightweight confirmation (Swipe-Up equivalent)" },
   { key: "L", description: "Toggle between The Dance (immersive) and Split layout" },
-  { key: "I", description: "Open 'Introduce a concept' (Accretion) modal" },
+  { key: "I", description: "Open deliberate Channel A concept selection (the + adds randomly)" },
   { key: "1", description: "Switch to Encounter Observatory" },
   { key: "2", description: "Switch to History & Lineage" },
   { key: "3", description: "Switch to Intellectual Passport & Badges" },

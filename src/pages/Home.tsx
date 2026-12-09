@@ -404,7 +404,7 @@ export default function Home() {
     setActiveTab("encounter");
     dispatchDrawer({ type: "close" });
     toast.success(
-      `Targeting ${getDisciplineMeta(discipline).label} on the left side.`
+      `Targeting ${getDisciplineMeta(discipline).label} through Channel A.`
     );
   };
 
@@ -435,7 +435,7 @@ export default function Home() {
     const currentIds = new Set(activeVersion.constituents.map((constituent) => constituent.conceptId));
     const currentSource = getLeftBankAccretionSource(allConcepts, leftTarget, currentIds, branchConceptResolver);
     if (!isEligibleAccretionCandidate(input.conceptId, currentSource.pool, currentIds)) {
-      throw new Error("This entity is not eligible in the current left source, or is already in the amalgamation. Choose another source entity.");
+      throw new Error("This entity is not eligible in the current Channel A source, or is already in the amalgamation. Choose another source entity.");
     }
     const parentConceptIds = activeVersion.constituents.map((constituent) => constituent.conceptId);
     const branched = accreteExistingConcept(input);
@@ -466,7 +466,7 @@ export default function Home() {
     const source = getLeftBankAccretionSource(allConcepts, leftTarget, currentIds, branchConceptResolver);
     const candidate = pickRandomAccretionCandidate(source.pool);
     if (!candidate) {
-      setAccretionNotice({ versionId: activeVersion.id, message: source.emptyReason ?? "No additional entities are available in the left source." });
+      setAccretionNotice({ versionId: activeVersion.id, message: source.emptyReason ?? "No additional entities are available in the Channel A source." });
       return;
     }
     try {
@@ -485,7 +485,7 @@ export default function Home() {
     setActiveTab("encounter");
     dispatchDrawer({ type: "close" });
     toast.success(
-      `Set ${side === "both" ? "both orbs" : `${side} orb`} to ${branchLabel}. Press Explore to draw from this branch.`
+      `Set ${side === "both" ? "both channels" : side === "left" ? "Channel A" : "Channel B"} to ${branchLabel}. Press Explore to draw from this branch.`
     );
   };
 
@@ -800,7 +800,7 @@ export default function Home() {
       }
       if (e.altKey) return;
 
-      // Shift+L / Shift+R independent side lock shortcuts (E02)
+      // Shift+L / Shift+R foundational A1 / B1 lock shortcuts (E02)
       if (e.shiftKey && activeTab === "encounter") {
         if (e.key === "L") {
           e.preventDefault();
