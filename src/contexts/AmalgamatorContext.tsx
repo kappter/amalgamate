@@ -24,10 +24,19 @@ import {
 } from "@/modules/badges";
 import {
   DEFAULT_SIDE_TARGET,
-  executeCompassAction,
   type CompassAction,
   type SideTargetConfig,
 } from "@/modules/exploration";
+import {
+  executeIdentityCompassAction,
+  foundationalConceptId,
+  resolveConstituentIdentities,
+  useIdentityPreferences,
+  withConstituentIdentities,
+  type ChannelPalette,
+  type ConstituentIdentity,
+  type IdentityAssignment,
+} from "@/modules/identity";
 import {
   createConceptionNote,
   getCanonicalActivitySummary,
@@ -113,6 +122,13 @@ export interface AmalgamatorContextValue {
   clearLastUnlockedBadges: () => void;
   leftTarget: SideTargetConfig;
   rightTarget: SideTargetConfig;
+  activeConstituentIdentities: Map<string, ConstituentIdentity>;
+  lockedConceptIds: ReadonlySet<string>;
+  toggleConstituentLock: (conceptId: string) => void;
+  channelPalette: ChannelPalette;
+  setChannelColor: (channel: "A" | "B", hex: string) => void;
+  resetChannelPalette: () => void;
+  identityStorageWarning: string | null;
   setLeftTarget: React.Dispatch<React.SetStateAction<SideTargetConfig>>;
   setRightTarget: React.Dispatch<React.SetStateAction<SideTargetConfig>>;
   toggleLeftLock: () => void;
@@ -247,6 +263,7 @@ export function AmalgamatorProvider({
   children: React.ReactNode;
 }) {
   const {
+    user,
     activeUniverse,
     universeBornConcepts,
     sharedConceptBanks,
@@ -256,6 +273,7 @@ export function AmalgamatorProvider({
     reverseSharedConceptBank,
     upsertSharedBranchBadge,
   } = useAuthUniverse();
+  const identityPreferences = useIdentityPreferences(user?.id ?? "local-participant");
   const [localSeedState, setLocalSeedState] = useState<LocalSeedEngineState>(
     () => loadLocalSeedEngineState()
   );
@@ -266,12 +284,13 @@ export function AmalgamatorProvider({
       const available = getAllAvailableConcepts(loaded.customConcepts);
       const pair = generateRandomEncounter(available);
       const now = new Date().toISOString();
-      const { amalgamation, version } = createRootEncounter({
+      const { amalgamation, version: rootVersion } = createRootEncounter({
         conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
         mode: "random",
         universeId: loaded.universeId,
         now,
       });
+      const version = withConstituentIdentities(rootVersion, { catalog: new Map(available.map((c) => [c.id, c])) });
       const event: IntellectualEvent = {
         id: generateStableId("evt"),
         universeId: loaded.universeId,
@@ -294,10 +313,10 @@ export function AmalgamatorProvider({
     return loaded;
   });
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
-  const [leftTarget, setLeftTarget] = useState<SideTargetConfig>(
+  const [leftTargetState, setLeftTarget] = useState<SideTargetConfig>(
     DEFAULT_SIDE_TARGET
   );
-  const [rightTarget, setRightTarget] = useState<SideTargetConfig>(
+  const [rightTargetState, setRightTarget] = useState<SideTargetConfig>(
     DEFAULT_SIDE_TARGET
   );
   const [compassNotice, setCompassNotice] = useState<string | null>(null);
@@ -313,14 +332,6 @@ export function AmalgamatorProvider({
     () => setLastUnlockedBadges([]),
     []
   );
-  const toggleLeftLock = useCallback(() => {
-    setLeftTarget((prev) => ({ ...prev, locked: !prev.locked }));
-    setCompassNotice(null);
-  }, []);
-  const toggleRightLock = useCallback(() => {
-    setRightTarget((prev) => ({ ...prev, locked: !prev.locked }));
-    setCompassNotice(null);
-  }, []);
   const resetTargets = useCallback(() => {
     setLeftTarget(DEFAULT_SIDE_TARGET);
     setRightTarget(DEFAULT_SIDE_TARGET);
@@ -493,6 +504,27 @@ export function AmalgamatorProvider({
     return state.versions.find((v) => v.id === state.activeVersionId) ?? null;
   }, [state.versions, state.activeVersionId]);
 
+  const activeConstituentIdentities = useMemo(
+    () => resolveConstituentIdentities(activeVersion, state.versions),
+    [activeVersion, state.versions]
+  );
+  const lockedConceptIds = useMemo<ReadonlySet<string>>(() => {
+    const membershipIds = new Set(identityPreferences.preferences.lockedMembershipIds);
+    return new Set([...activeConstituentIdentities].filter(([, identity]) => membershipIds.has(identity.id)).map(([conceptId]) => conceptId));
+  }, [activeConstituentIdentities, identityPreferences.preferences.lockedMembershipIds]);
+  const toggleConstituentLock = useCallback((conceptId: string) => {
+    const identity = activeConstituentIdentities.get(conceptId);
+    if (!identity) return;
+    identityPreferences.toggleLock(identity.id);
+    setCompassNotice(null);
+  }, [activeConstituentIdentities, identityPreferences.toggleLock]);
+  const foundationalA = foundationalConceptId(activeConstituentIdentities, "A");
+  const foundationalB = foundationalConceptId(activeConstituentIdentities, "B");
+  const leftTarget = useMemo(() => ({ ...leftTargetState, locked: Boolean(foundationalA && lockedConceptIds.has(foundationalA)) }), [leftTargetState, foundationalA, lockedConceptIds]);
+  const rightTarget = useMemo(() => ({ ...rightTargetState, locked: Boolean(foundationalB && lockedConceptIds.has(foundationalB)) }), [rightTargetState, foundationalB, lockedConceptIds]);
+  const toggleLeftLock = useCallback(() => { if (foundationalA) toggleConstituentLock(foundationalA); }, [foundationalA, toggleConstituentLock]);
+  const toggleRightLock = useCallback(() => { if (foundationalB) toggleConstituentLock(foundationalB); }, [foundationalB, toggleConstituentLock]);
+
   const activeAmalgamationVersions = useMemo(() => {
     if (!activeAmalgamation) return [];
     return getAmalgamationVersions(activeAmalgamation.id, state.versions);
@@ -585,10 +617,13 @@ export function AmalgamatorProvider({
       focusDiscipline?: DisciplineId;
       anchoredConceptId?: string;
       metadata?: Record<string, string | number | boolean>;
+      identityAssignments?: ReadonlyMap<string, IdentityAssignment>;
+      /** null for unrestricted draws: do not claim current selected branch provenance. */
+      identityTargets?: { A: SideTargetConfig; B: SideTargetConfig } | null;
     }): { version: AmalgamationVersion; isRevisit: boolean; visitKey: string } => {
       const now = new Date().toISOString();
       const visitKey = generateStableId("visit");
-      const { amalgamation, version } = createRootEncounter({
+      const { amalgamation, version: rootVersion } = createRootEncounter({
         conceptIds: input.conceptIds,
         mode: input.mode,
         focusDiscipline: input.focusDiscipline,
@@ -596,6 +631,18 @@ export function AmalgamatorProvider({
         universeId: state.universeId,
         now,
       });
+      const identified = withConstituentIdentities(rootVersion, {
+        retained: activeConstituentIdentities,
+        assignments: input.identityAssignments,
+        catalog,
+        targets: input.identityTargets === null ? undefined : input.identityTargets ?? { A: leftTarget, B: rightTarget },
+        banks: activeImportedConceptBanks,
+      });
+      const retainedConstituents = new Map(activeVersion?.constituents.map((c) => [c.conceptId, c]) ?? []);
+      const version = { ...identified, constituents: identified.constituents.map((c) => {
+        const prior = retainedConstituents.get(c.conceptId);
+        return prior ? { ...c, ...prior, identity: c.identity } : c;
+      }) };
 
       const demoIds = new Set(
         state.amalgamations.filter((a) => a.isDemo).map((a) => a.id)
@@ -652,7 +699,7 @@ export function AmalgamatorProvider({
 
       return { version, isRevisit: previouslySeen, visitKey };
     },
-    [state.amalgamations, state.universeId, state.versions]
+    [state.amalgamations, state.universeId, state.versions, activeConstituentIdentities, activeVersion, catalog, leftTarget, rightTarget, activeImportedConceptBanks]
   );
 
   const runCompassAction = useCallback(
@@ -661,12 +708,18 @@ export function AmalgamatorProvider({
         .map((c) => catalog.get(c.conceptId))
         .filter((c): c is Concept => Boolean(c));
 
-      const result = executeCompassAction(action, {
+      if (activeVersion && currentConcepts.length !== activeVersion.constituents.length) {
+        const message = "Some historical concepts are unavailable in the current catalog. Existing constituents and locks were preserved.";
+        setCompassNotice(message);
+        return { ok: false, version: null, isRevisit: false, visitKey: null, message };
+      }
+      const result = executeIdentityCompassAction(action, {
         allConcepts,
         currentConcepts,
+        identities: activeConstituentIdentities,
+        lockedConceptIds,
         leftTarget,
         rightTarget,
-        previousCanonicalKey: activeVersion?.canonicalConceptKey ?? null,
         branchConceptResolver,
       });
 
@@ -702,12 +755,14 @@ export function AmalgamatorProvider({
         conceptIds: result.concepts.map((c) => c.id),
         mode: hasFocusConstraint ? "focus" : "random",
         focusDiscipline,
-        anchoredConceptId: result.nextLeftTarget.locked
-          ? result.concepts[0]?.id
-          : result.nextRightTarget.locked
-            ? result.concepts[1]?.id
+        anchoredConceptId: foundationalA && lockedConceptIds.has(foundationalA)
+          ? foundationalA
+          : foundationalB && lockedConceptIds.has(foundationalB)
+            ? foundationalB
             : undefined,
         metadata: { compassAction: action },
+        identityAssignments: result.identityAssignments,
+        identityTargets: action === "drift" ? null : { A: result.nextLeftTarget, B: result.nextRightTarget },
       });
 
       return {
@@ -726,6 +781,10 @@ export function AmalgamatorProvider({
       commitNewRootEncounter,
       leftTarget,
       rightTarget,
+      activeConstituentIdentities,
+      foundationalA,
+      foundationalB,
+      lockedConceptIds,
     ]
   );
 
@@ -737,6 +796,7 @@ export function AmalgamatorProvider({
     const committed = commitNewRootEncounter({
       conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
       mode: "random",
+      identityTargets: null,
     });
     return committed.version;
   }, [allConcepts, activeVersion?.canonicalConceptKey, commitNewRootEncounter]);
@@ -754,6 +814,7 @@ export function AmalgamatorProvider({
         focusDiscipline: discipline,
         anchoredConceptId: pair.anchoredConceptId,
         metadata: { preferCrossDisciplinary },
+        identityTargets: null,
       });
       return committed.version;
     },
@@ -770,6 +831,7 @@ export function AmalgamatorProvider({
         conceptIds: validIds,
         mode: "random",
         metadata: { source: "shared_open" },
+        identityTargets: null,
       });
       return committed.version;
     },
@@ -1073,13 +1135,19 @@ export function AmalgamatorProvider({
         state.versions
       );
 
-      const branched = branchConfigurationByAccretion({
+      const rawBranch = branchConfigurationByAccretion({
         parentVersion: activeVersion,
         existingVersionsInAmalgamation: existingInAmalgamation,
         addedConceptId: input.conceptId,
         role: input.role,
         rationale: input.rationale,
         now,
+      });
+      const branched = withConstituentIdentities(rawBranch, {
+        retained: activeConstituentIdentities,
+        catalog,
+        targets: { A: leftTarget, B: rightTarget },
+        banks: activeImportedConceptBanks,
       });
 
       const event: IntellectualEvent = {
@@ -1109,7 +1177,7 @@ export function AmalgamatorProvider({
 
       return branched;
     },
-    [activeAmalgamation, activeVersion, state.versions, state.universeId]
+    [activeAmalgamation, activeVersion, state.versions, state.universeId, activeConstituentIdentities, catalog, leftTarget, rightTarget, activeImportedConceptBanks]
   );
 
   const accreteCustomConcept = useCallback(
@@ -1139,13 +1207,19 @@ export function AmalgamatorProvider({
         state.versions
       );
 
-      const branched = branchConfigurationByAccretion({
+      const rawBranch = branchConfigurationByAccretion({
         parentVersion: activeVersion,
         existingVersionsInAmalgamation: existingInAmalgamation,
         addedConceptId: concept.id,
         role: input.role,
         rationale: input.rationale,
         now,
+      });
+      // Authored proposals originate in their own local concept bank, not the current
+      // imported source branch. Channel A records the introduction, not invented provenance.
+      const branched = withConstituentIdentities(rawBranch, {
+        retained: activeConstituentIdentities,
+        catalog: new Map([...catalog, [concept.id, concept]]),
       });
 
       const events: IntellectualEvent[] = [
@@ -1203,7 +1277,7 @@ export function AmalgamatorProvider({
 
       return { concept, version: branched };
     },
-    [activeAmalgamation, activeVersion, state.versions, state.universeId]
+    [activeAmalgamation, activeVersion, state.versions, state.universeId, activeConstituentIdentities, catalog]
   );
 
   const selectEncounter = useCallback(
@@ -1269,12 +1343,13 @@ export function AmalgamatorProvider({
     const available = getAllAvailableConcepts([]);
     const pair = generateRandomEncounter(available);
     const now = new Date().toISOString();
-    const { amalgamation, version } = createRootEncounter({
+    const { amalgamation, version: rootVersion } = createRootEncounter({
       conceptIds: [pair.concepts[0].id, pair.concepts[1].id],
       mode: "random",
       universeId: cleared.universeId,
       now,
     });
+    const version = withConstituentIdentities(rootVersion, { catalog: new Map(available.map((c) => [c.id, c])) });
     setState({
       ...cleared,
       amalgamations: [amalgamation],
@@ -1539,6 +1614,13 @@ export function AmalgamatorProvider({
     clearLastUnlockedBadges,
     leftTarget,
     rightTarget,
+    activeConstituentIdentities,
+    lockedConceptIds,
+    toggleConstituentLock,
+    channelPalette: identityPreferences.preferences.channelPalette,
+    setChannelColor: identityPreferences.setChannelColor,
+    resetChannelPalette: identityPreferences.resetChannelPalette,
+    identityStorageWarning: identityPreferences.warning,
     setLeftTarget,
     setRightTarget,
     toggleLeftLock,

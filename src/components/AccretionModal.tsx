@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { GitBranch, Plus, Search, Sparkles } from "lucide-react";
+import { CheckCircle2, GitBranch, Plus, Search, Sparkles } from "lucide-react";
+import { useAmalgamator } from "@/contexts/AmalgamatorContext";
 import {
   Dialog,
   DialogContent,
@@ -60,6 +61,7 @@ export function AccretionModal({
   onAccreteExisting,
   onAccreteCustom,
 }: AccretionModalProps) {
+  const { channelPalette } = useAmalgamator();
   const [sourceMode, setSourceMode] = useState<"library" | "custom">("library");
   const [query, setQuery] = useState("");
   const [disciplineFilter, setDisciplineFilter] = useState<
@@ -124,7 +126,7 @@ export function AccretionModal({
   useEffect(() => {
     if (selectedConceptId && !isEligibleAccretionCandidate(selectedConceptId, libraryConcepts, existingIdSet)) {
       setSelectedConceptId(null);
-      setError("The left source changed or this entity is already present. Choose an eligible entity from the current source.");
+      setError("The Channel A source changed or this entity is already present. Choose an eligible entity from the current source.");
     }
   }, [selectedConceptId, libraryConcepts, existingIdSet]);
 
@@ -146,7 +148,7 @@ export function AccretionModal({
           return;
         }
         if (!isEligibleAccretionCandidate(selectedConceptId, libraryConcepts, existingIdSet)) {
-          setError("This entity is no longer available in the current left source, or is already in the amalgamation.");
+          setError("This entity is no longer available in the current Channel A source, or is already in the amalgamation.");
           return;
         }
         onAccreteExisting({
@@ -185,7 +187,7 @@ export function AccretionModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent data-testid="accretion-dialog" className="accretion-dialog celestial-panel flex max-h-[90vh] max-w-2xl flex-col overflow-hidden border-violet-400/35 bg-[#0d1527] p-0 text-slate-100 sm:max-w-2xl">
+      <DialogContent data-testid="accretion-dialog" style={{ "--channel-accent": channelPalette.A } as React.CSSProperties} className="accretion-dialog celestial-panel flex max-h-[90vh] max-w-2xl flex-col overflow-hidden border-violet-400/35 bg-[#0d1527] p-0 text-slate-100 sm:max-w-2xl">
         <DialogHeader className="border-b border-slate-400/15 px-5 py-4 text-left">
           <div className="flex items-center gap-2">
             <GitBranch className="h-4 w-4 text-violet-300" />
@@ -221,13 +223,13 @@ export function AccretionModal({
                 setError(null);
               }}
               className={cn(
-                "rounded-lg px-3 py-2 text-xs font-semibold transition-colors",
+                "channel-action rounded-lg border px-3 py-2 text-xs font-semibold transition-colors",
                 sourceMode === "library"
-                  ? "bg-violet-500/20 text-violet-100"
+                  ? "bg-slate-900 text-slate-100"
                   : "text-slate-400 hover:text-slate-200"
               )}
             >
-              Select from Left Bank
+              Select from Channel A Bank
             </button>
             <button
               type="button"
@@ -250,9 +252,9 @@ export function AccretionModal({
 
           {sourceMode === "library" ? (
             <div className="space-y-3">
-              <div data-testid="accretion-source" className="rounded-lg border border-violet-400/25 bg-violet-500/10 p-3 text-xs text-violet-100">
-                <p className="font-medium break-words">{librarySourceLabel}</p>
-                <p className="mt-1 text-slate-400">Add one entity while retaining every current constituent. Existing entities are excluded; the left lock does not prevent adding.</p>
+              <div data-testid="accretion-source" className="channel-target-card rounded-lg border bg-slate-950/60 p-3 text-xs text-slate-100">
+                <p className="channel-source-label font-medium break-words">{librarySourceLabel}</p>
+                <p className="mt-1 text-slate-400">Add one entity while retaining every current constituent. Existing entities are excluded; individual locks never prevent adding.</p>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
@@ -287,7 +289,7 @@ export function AccretionModal({
                 {filteredConcepts.length === 0 ? (
                   <div data-testid="accretion-empty-source" className="px-3 py-6 text-center text-xs text-slate-400">
                     <p>{libraryConcepts.length === 0
-                      ? (libraryEmptyReason || "No additional entities are available in this left source. Current entities cannot be duplicated.")
+                      ? (libraryEmptyReason || "No additional entities are available in this Channel A source. Current entities cannot be duplicated.")
                       : "No source entities match this search or discipline filter."}</p>
                     <p className="mt-2">The source has not been broadened automatically. Adjust Target on the Compass, or explicitly choose to{" "}
                     <button
@@ -318,7 +320,7 @@ export function AccretionModal({
                         className={cn(
                           "flex w-full flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors",
                           selected
-                            ? "border-violet-400/65 bg-violet-500/16"
+                            ? "channel-target-card bg-slate-900 outline outline-1 outline-dashed outline-slate-100"
                             : "border-transparent hover:border-slate-400/20 hover:bg-slate-900/75"
                         )}
                       >
@@ -338,6 +340,7 @@ export function AccretionModal({
                         <p className="line-clamp-2 text-xs text-slate-400">
                           {concept.definition}
                         </p>
+                        {selected && <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-slate-100"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />Selected</span>}
                       </button>
                     );
                   })

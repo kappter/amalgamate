@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useMotion } from "@/contexts/MotionContext";
+import { useAmalgamator } from "@/contexts/AmalgamatorContext";
+import { ConstituentIdentityChip, ConstituentLockButton, useConstituentPresentations } from "@/components/ConstituentIdentityControls";
 import {
   DIFFICULTY_LABELS,
   getDisciplineMeta,
@@ -92,6 +94,7 @@ export function OrbitalStage({
   canvasConceptName = null,
 }: OrbitalStageProps) {
   const { reducedMotion, toggleReducedMotion } = useMotion();
+  const { activeConstituentIdentities, lockedConceptIds, toggleConstituentLock, channelPalette, setChannelColor, resetChannelPalette, identityStorageWarning } = useAmalgamator();
   const [viewMode, setViewMode] = useState<"orbital" | "structured">("orbital");
   const [showDisciplineLabels, setShowDisciplineLabels] = useState(true);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -174,6 +177,8 @@ export function OrbitalStage({
     () => resolvedItems.map((item) => item.concept.id),
     [resolvedItems]
   );
+
+  const presentations = useConstituentPresentations(conceptIds, activeConstituentIdentities, channelPalette, readOnlyDemo);
 
   const frames = useMemo(
     () =>
@@ -366,8 +371,8 @@ export function OrbitalStage({
             <button
               type="button"
               onClick={onOpenAccretion}
-              aria-label="Add entity from left bank"
-              title="Add one random eligible entity from the left bank"
+              aria-label="Add entity from Channel A bank"
+              title="Add one random eligible entity from the Channel A bank or branch; preserve every constituent"
               data-testid="add-from-left-bank"
               className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 transition-colors hover:border-violet-300/65 hover:bg-violet-500/25"
             >
@@ -390,18 +395,62 @@ export function OrbitalStage({
               <div className="space-y-4 text-sm text-slate-300">
                 {compactViewport && telemetry}
                 <p>Tap any orb to investigate its definition. Use the edge handles or swipe horizontally for Investigation and Evaluation. Swipe up, or select Potential, to open a confirmation.</p>
-                <p>The Compass broadens or deepens scope, replaces either side, or explores a fresh pair. Left and right locks are independent. Drift ignores targeting constraints and locks.</p>
+                <p>The identity of a term travels with it. Channel A and Channel B describe exploration identity, never an orb’s screen position. Identifiers such as A1 and B1 stay with their constituents as they move.</p>
+                <p>The Compass broadens or deepens scope, replaces an unlocked Channel A or B constituent, or explores another encounter. Individual locks preserve specific constituents, including accreted concepts. Drift ignores source filters but respects every individual lock.</p>
+                <p>Keyboard shortcuts: Alt+Left replaces Channel A; Alt+Right replaces Channel B. Shift+L toggles A1; Shift+R toggles B1. After replacement, these lock shortcuts target the earliest surviving member of their channel, identified on the button. Alt+Up broadens, Alt+Down deepens, and N explores.</p>
                 <p>{uninspectedCount > 0 ? `${uninspectedCount} ${uninspectedCount === 1 ? "concept has" : "concepts have"} not yet been inspected. Review each definition before evaluating.` : "All concepts in this configuration have been inspected. What becomes possible—or stays separate—in proximity?"}</p>
                 {compactViewport && <div className="flex flex-wrap items-center gap-2" aria-label="Canvas settings">{labelControls}{presentationControls}</div>}
                 {accretionReason && <p><strong className="text-violet-200">Accretion rationale: </strong>{accretionReason}</p>}
                 {onChooseAccretion && !readOnlyDemo && (
                   <div className="space-y-2">
-                    <p>The + adds one random eligible entity from your left bank or branch, retaining the current constellation. No rationale is required.</p>
+                    <p>The + adds one random eligible entity from your Channel A bank or branch, retaining every current constituent regardless of lock status. No rationale is required.</p>
                     <DialogClose asChild>
                       <button type="button" data-testid="choose-from-left-bank" onClick={onChooseAccretion} className="inline-flex items-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-2 text-violet-100">Choose an entity…</button>
                     </DialogClose>
                   </div>
                 )}
+                {!readOnlyDemo && (
+                  <fieldset className="space-y-3 rounded-xl border border-slate-400/20 bg-slate-950/50 p-3">
+                    <legend className="px-1 font-medium text-slate-100">Channel colors · Skyline Genesis</legend>
+                    <p className="text-xs leading-relaxed">Skyline Genesis commemorates Skyline High School, the project’s educational birthplace. Its defaults are proposed Skyline-inspired colors, not verified official school colors.</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {(["A", "B"] as const).map((channel) => (
+                        <label key={channel} className="channel-color-control flex min-w-0 flex-col gap-1.5">
+                          <span className="font-medium text-slate-100">Channel {channel}</span>
+                          <input type="color" aria-label={`Channel ${channel} color`} data-testid={`channel-color-${channel}`} value={channelPalette[channel]} onChange={(event) => setChannelColor(channel, event.target.value)} />
+                          <span className="font-mono-meta text-xs text-slate-300">{channelPalette[channel]}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <button type="button" data-testid="reset-channel-palette" onClick={resetChannelPalette} className="rounded-lg border border-slate-400/25 bg-slate-900 px-3 py-2 text-xs text-slate-100">Reset Skyline Genesis colors</button>
+                    <p className="text-xs">Colors are saved locally for this participant. Palette changes do not change concepts, source provenance or encounter history.</p>
+                    {identityStorageWarning && <p role="status" className="text-xs text-amber-100">{identityStorageWarning}</p>}
+                  </fieldset>
+                )}
+                <section data-testid="identity-ledger" aria-label="Constituent identity ledger" className="space-y-3">
+                  <h3 className="font-medium text-slate-100">Constituent identities</h3>
+                  <p className="text-xs">This stationary list offers the same inspection and individual locks when moving bodies overlap. Source provenance records the original introduction, separately from current channel filters.</p>
+                  <ul className="space-y-2">
+                    {bodies.map(({ concept }) => {
+                      const identity = presentations.get(concept.id)!;
+                      const locked = !readOnlyDemo && lockedConceptIds.has(concept.id);
+                      return (
+                        <li key={concept.id} data-concept-id={concept.id} data-identity-label={identity.label} data-channel={identity.channel ?? "neutral"} className="identity-ledger-row flex items-start gap-2 rounded-xl border border-slate-400/20 bg-slate-950/60 p-2" style={{ "--channel-accent": identity.accent } as React.CSSProperties}>
+                          <div className="min-w-0 flex-1">
+                            <ConstituentIdentityChip identity={identity} locked={locked} />
+                            <DialogClose asChild>
+                              <button type="button" onClick={() => onSelectConcept(concept.id)} aria-label={`Inspect ${identity.label}: ${concept.name}`} className="identity-ledger-inspect mt-1 block w-full break-words rounded-lg text-left font-medium text-slate-50 underline decoration-slate-500 underline-offset-4">{concept.name}</button>
+                            </DialogClose>
+                            <p className="text-xs text-slate-300">{identity.channel ? `Channel ${identity.channel}` : "Illustration identifier"} · {locked ? "Locked" : "Unlocked"}</p>
+                            <p className="mt-1 break-words text-xs text-slate-400">{identity.provenance}</p>
+                            <p className="mt-1 text-xs text-slate-400">Discipline: {getDisciplineMeta(concept.discipline).label}</p>
+                          </div>
+                          {!readOnlyDemo && <ConstituentLockButton conceptId={concept.id} name={concept.name} identity={identity} locked={locked} onToggle={toggleConstituentLock} testId={`ledger-constituent-lock-${concept.id}`} />}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
                 {returnControl}
               </div>
             </DialogContent>
@@ -531,26 +580,33 @@ export function OrbitalStage({
             const roleMeta = getRoleMeta(constituent.role);
             const isSelected = selectedConceptId === concept.id;
             const isInvestigated = investigatedSet.has(concept.id);
+            const identity = presentations.get(concept.id)!;
+            const locked = !readOnlyDemo && lockedConceptIds.has(concept.id);
             const safeGradId = `orb-grad-${concept.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
             return (
               <div
                 key={concept.id}
                 data-concept-orb={concept.id}
+                data-identity-label={identity.label}
+                data-channel={identity.channel ?? "neutral"}
+                data-locked={locked}
+                data-selected={isSelected}
                 style={{
                   left: `${frame.xPct.toFixed(3)}%`,
                   top: `${frame.yPct.toFixed(3)}%`,
                   transform: `translate(-50%, -50%) scale(${frame.scale.toFixed(4)})`,
-                }}
-                className="absolute will-change-transform"
+                  "--channel-accent": identity.accent,
+                } as React.CSSProperties}
+                className="constituent-orb-wrapper absolute will-change-transform"
               >
                 <button
                   type="button"
                   onClick={() => onSelectConcept(concept.id)}
                   aria-pressed={isSelected}
-                  aria-label={`${concept.name}, ${discipline.label}${roleMeta ? `, role: ${roleMeta.label}` : ""}${isInvestigated ? ", investigated" : ", select to inspect definition"}`}
+                  aria-label={`${identity.label}: ${concept.name}${identity.channel ? `, Channel ${identity.channel}` : ", illustration identifier"}, ${discipline.label}${roleMeta ? `, role: ${roleMeta.label}` : ""}${locked ? ", locked" : ", unlocked"}${isInvestigated ? ", investigated" : ", select to inspect definition"}`}
                   className={cn(
-                    "group relative flex flex-col items-center justify-center border-0 bg-transparent p-4 text-center focus-visible:outline-none sm:p-6",
+                    "constituent-inspect group relative flex flex-col items-center justify-center border-0 bg-transparent p-4 text-center sm:p-6",
                     orbDimensionClass
                   )}
                 >
@@ -569,7 +625,7 @@ export function OrbitalStage({
                       >
                         <stop
                           offset="0%"
-                          stopColor={discipline.accentHex}
+                          stopColor={identity.accent}
                           stopOpacity={isSelected ? "0.34" : "0.24"}
                         />
                         <stop
@@ -588,7 +644,7 @@ export function OrbitalStage({
                     {/* Soft Ambient Plasma Aura */}
                     <path
                       d={frame.outerPath}
-                      fill={discipline.accentHex}
+                      fill={identity.accent}
                       fillOpacity={isSelected ? 0.16 : 0.09}
                       style={{ filter: "blur(16px)" }}
                     />
@@ -597,18 +653,20 @@ export function OrbitalStage({
                     <path
                       d={frame.outerPath}
                       fill={`url(#${safeGradId})`}
-                      stroke={isSelected ? "#fcd34d" : discipline.accentHex}
+                      stroke={identity.accent}
                       strokeOpacity={isSelected ? 0.85 : 0.48}
                       strokeWidth={isSelected ? 2.1 : 1.35}
-                      className="transition-colors duration-300 group-hover:stroke-amber-200/80"
+                      className="transition-colors duration-300"
                     />
+
+                    {isSelected && <path d={frame.outerPath} fill="none" stroke="#f8fafc" strokeWidth="1.4" strokeDasharray="5 4" />}
 
                     {/* Secondary Inner Organic Counter-Flow Layer */}
                     <path
                       d={frame.innerPath}
-                      fill={discipline.accentHex}
+                      fill={identity.accent}
                       fillOpacity={isSelected ? 0.11 : 0.07}
-                      stroke={discipline.accentHex}
+                      stroke={identity.accent}
                       strokeOpacity="0.22"
                       strokeWidth="0.9"
                     />
@@ -617,13 +675,7 @@ export function OrbitalStage({
                   {/* Upright, High-Contrast Concept Label & Readable Discipline Subtitle */}
                   <div className="relative z-10 flex max-w-[82%] flex-col items-center justify-center">
                     <div className="relative mb-1.5 flex items-center justify-center">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full sm:h-3 sm:w-3"
-                        style={{
-                          backgroundColor: discipline.accentHex,
-                          boxShadow: `0 0 18px 4px ${discipline.glowRgba}`,
-                        }}
-                      />
+                      <ConstituentIdentityChip identity={identity} locked={locked} />
                       {isInvestigated && (
                         <CheckCircle2
                           className="absolute -top-1.5 -right-3.5 h-3.5 w-3.5 text-emerald-400"
@@ -657,7 +709,7 @@ export function OrbitalStage({
                     {(constituent.anchored || roleMeta || isAdded) && (
                       <div className="mt-1.5 flex flex-wrap justify-center gap-1">
                         {constituent.anchored && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-400/14 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                          <span className="constituent-focus-chip inline-flex items-center gap-1 rounded-full border bg-slate-950/80 px-2 py-0.5 text-[10px] font-medium text-slate-100">
                             <Anchor className="h-2.5 w-2.5" />
                             Focused
                           </span>
@@ -683,6 +735,18 @@ export function OrbitalStage({
                     )}
                   </div>
                 </button>
+                {!readOnlyDemo && (
+                  <ConstituentLockButton
+                    conceptId={concept.id}
+                    name={concept.name}
+                    identity={identity}
+                    locked={locked}
+                    onToggle={toggleConstituentLock}
+                    testId={`constituent-lock-${concept.id}`}
+                    className="constituent-moving-lock"
+                    style={{ transform: `scale(${45 / (44 * Number(frame.scale.toFixed(4)))})` }}
+                  />
+                )}
               </div>
             );
           })}
@@ -710,26 +774,30 @@ export function OrbitalStage({
             const roleMeta = getRoleMeta(constituent.role);
             const isSelected = selectedConceptId === concept.id;
             const isInvestigated = investigatedSet.has(concept.id);
+            const identity = presentations.get(concept.id)!;
+            const locked = !readOnlyDemo && lockedConceptIds.has(concept.id);
 
             return (
+              <div key={concept.id} data-identity-label={identity.label} data-channel={identity.channel ?? "neutral"} data-selected={isSelected} className="constituent-structured-card relative" style={{ "--channel-accent": identity.accent } as React.CSSProperties}>
               <button
-                key={concept.id}
                 type="button"
                 onClick={() => onSelectConcept(concept.id)}
                 aria-pressed={isSelected}
+                aria-label={`Inspect ${identity.label}: ${concept.name}${locked ? ", locked" : ", unlocked"}`}
                 className={cn(
-                  "flex flex-col items-start rounded-xl border p-4 text-left transition-colors",
+                  "constituent-inspect flex h-full w-full flex-col items-start rounded-xl border p-4 text-left transition-colors",
                   isSelected
-                    ? "border-amber-300/65 bg-slate-900/90"
+                    ? "bg-slate-900/90"
                     : "border-slate-400/18 bg-slate-950/60 hover:border-slate-300/35 hover:bg-slate-900/75"
                 )}
               >
+                <ConstituentIdentityChip identity={identity} locked={locked} className="mb-2" />
                 <div className="flex w-full items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span
                         className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: discipline.accentHex }}
+                        style={{ backgroundColor: identity.accent }}
                       />
                       <span className="font-display break-words text-lg font-medium text-slate-50">
                         {concept.name}
@@ -755,7 +823,7 @@ export function OrbitalStage({
 
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   {constituent.anchored && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-400/12 px-2 py-0.5 text-[11px] text-sky-200">
+                    <span className="constituent-focus-chip inline-flex items-center gap-1 rounded-full border bg-slate-950/80 px-2 py-0.5 text-[11px] text-slate-100">
                       <Anchor className="h-3 w-3" />
                       Focused anchor
                     </span>
@@ -778,6 +846,8 @@ export function OrbitalStage({
                   )}
                 </div>
               </button>
+              {!readOnlyDemo && <ConstituentLockButton conceptId={concept.id} name={concept.name} identity={identity} locked={locked} onToggle={toggleConstituentLock} testId={`structured-constituent-lock-${concept.id}`} className="absolute top-2 right-2" />}
+              </div>
             );
           })}
         </div>

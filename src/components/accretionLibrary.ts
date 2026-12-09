@@ -19,8 +19,8 @@ export function getLeftBankAccretionSource(
   return {
     ...result,
     label: unconstrained
-      ? "Left source: All available concepts"
-      : `Left source: ${formatSideTargetSummary({ ...leftTarget, locked: false })}`,
+      ? "Channel A source: All available concepts"
+      : `Channel A source: ${formatSideTargetSummary({ ...leftTarget, locked: false })}`,
   };
 }
 

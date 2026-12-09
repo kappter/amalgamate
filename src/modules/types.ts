@@ -102,6 +102,8 @@ export interface Constituent {
   addedAt: string;
   /** Explanation provided when introducing this concept via accretion */
   rationale?: string;
+  /** Optional browser-local M1.4 membership snapshot; never part of canonical identity. */
+  identity?: import("./identity").ConstituentIdentity;
 }
 
 export type EncounterMode = "random" | "focus" | "demo";
