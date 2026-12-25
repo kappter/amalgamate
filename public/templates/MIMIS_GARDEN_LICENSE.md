@@ -1,0 +1,11 @@
+# Mimi's Garden of Flavor V1 — rights and attribution
+
+The original concept definitions, editorial hierarchy, curated selection, documentation and build/validation scripts in this package are offered under Creative Commons Attribution 4.0 International: https://creativecommons.org/licenses/by/4.0/. Attribution: **Mimi's Garden of Flavor V1, prepared for Kappter with Manus AI, 2026-12-06**. Changes should be indicated. No endorsement is implied and no warranties are given.
+
+FoodOn-derived factual identities and editorial adaptations retain FoodOn's CC BY 4.0 attribution. Attribute **FoodOn ontology contributors, FoodOn release 2026-09-20, repository snapshot 8a27493346a122e86ac1748aac24199d5af69166**; link https://foodon.org/ and the source URLs recorded per row. Definitions have been rewritten in original plain language; the hierarchy is a new culinary curation rather than the FoodOn hierarchy. The FoodOn license text is in `licenses/FoodOn_CC-BY-4.0.txt`.
+
+USDA FoodData Central source food records and numeric composition values remain public-domain **CC0 1.0 Universal**, not relicensed exclusively as CC BY. Requested source citation: **U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, SR Legacy April 2018 release, FDC publication 2019-04-01. https://fdc.nal.usda.gov/**. USDA's explicit CC0 statement is https://fdc.nal.usda.gov/api-guide.html. A zero in the supplement is a reported source value, not a missing-value replacement. Source values may have been analyzed, calculated, imputed or drawn from published literature by USDA; this package makes no claim that every value is a direct laboratory measurement.
+
+Additional source terms and attribution, if any, are itemized in `provenance_manifest.json`. Commercial redistribution of this package is allowed subject to applicable attribution terms. References to a source do not claim ownership of that source's content or endorsement by its publisher. No proprietary compilation, recipe corpus or branded-food database is included.
+
+The Amalgamator repository had no selected license at the inspected commit. Its source code is **not redistributed** in this dataset. The compatibility script retrieves checksum-pinned source files for a local read-only test. Repository access is not a blanket commercial software license.

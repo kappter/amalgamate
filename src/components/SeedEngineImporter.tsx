@@ -32,6 +32,7 @@ import {
   type SeedTreeNode,
 } from "@/modules/seed-engine";
 import { cn } from "@/lib/utils";
+import { CURATED_CONCEPT_BANKS, type CuratedConceptBank } from "@/modules/seed-engine/curatedBanks";
 
 interface SeedEngineImporterProps {
   onTargetBranchAndExplore: (
@@ -436,6 +437,8 @@ export function SeedEngineImporter({
   const { activeUniverse } = useAuthUniverse();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadRequestRef = useRef(0);
+  const [loadingCuratedBank, setLoadingCuratedBank] = useState<string | null>(null);
   const [csvText, setCsvText] = useState<string>("");
   const [sourceFilename, setSourceFilename] = useState<string>("");
   const [bankName, setBankName] = useState<string>("");
@@ -476,6 +479,7 @@ export function SeedEngineImporter({
       result.roots[0]?.row.name ||
       filename.replace(/\.csv$/i, "").replace(/[-_]+/g, " ");
     setBankName(defaultName);
+    setBankDescription("");
     const firstRights = result.rows.find((r) => r.rights)?.rights ?? "";
     const firstSource = result.rows.find((r) => r.sourceUrl)?.sourceUrl ?? "";
     setRightsSummary(firstRights);
@@ -495,6 +499,8 @@ export function SeedEngineImporter({
 
   const handleFileSelected = async (file: File | null) => {
     if (!file) return;
+    const request = ++loadRequestRef.current;
+    setLoadingCuratedBank(null);
     setShowPasteBox(false);
     if (file.size > SEED_ENGINE_LIMITS.maxFileBytes) {
       runValidation("", file.name, file.size);
@@ -504,7 +510,35 @@ export function SeedEngineImporter({
       return;
     }
     const text = await file.text();
-    runValidation(text, file.name, file.size);
+    if (request === loadRequestRef.current) runValidation(text, file.name, file.size);
+  };
+
+  const handleCuratedBankSelected = async (bank: CuratedConceptBank) => {
+    const request = ++loadRequestRef.current;
+    setLoadingCuratedBank(bank.id);
+    setShowPasteBox(false);
+    try {
+      const response = await fetch(`${templateBase}${bank.filename}`);
+      if (!response.ok) throw new Error(`Could not load the set (HTTP ${response.status}).`);
+      const file = await response.blob();
+      if (file.size > SEED_ENGINE_LIMITS.maxFileBytes) {
+        throw new Error("The curated CSV exceeds the Seed Engine file-size limit.");
+      }
+      const rawCsv = await file.text();
+      if (request !== loadRequestRef.current) return;
+      runValidation(rawCsv, bank.filename, file.size);
+      setBankName(bank.name);
+      setBankDescription(bank.description);
+      setSourceAttribution(bank.attribution);
+      setRightsSummary(bank.rights);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    } catch (err) {
+      if (request === loadRequestRef.current) {
+        toast.error(err instanceof Error ? err.message : "Unable to load the curated set.");
+      }
+    } finally {
+      if (request === loadRequestRef.current) setLoadingCuratedBank(null);
+    }
   };
 
   const handleTogglePreviewNode = (nodeId: string) => {
@@ -654,55 +688,111 @@ export function SeedEngineImporter({
           </div>
         )}
 
-        {/* Step 1: Download CSV Templates (including legally verified 1911 Roget Garden CSV) */}
+        {/* Step 1: Curated sets and editable templates */}
         <div className="mt-5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-400/20 font-mono-meta text-[11px] text-amber-200">
-              1
-            </span>
-            <span>Download CSV Templates &amp; Verified Public-Domain Banks</span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-400/20 font-mono-meta text-[11px] text-amber-200">1</span>
+            <Sparkles className="h-4 w-4" />
+            <h3 className="text-sm">Choose a Curated Concept Set</h3>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Open any CSV directly in Google Sheets, edit or expand your hierarchy,
-            and re-export as CSV. <strong>The Roget Garden</strong> is provided as
-            a standard external CSV converted from the legally verified 1911
-            public-domain edition—never hardcoded into the application.
+            Explore discipline-specific knowledge collections. Preview a set's hierarchy,
+            then confirm its import into your universe, or download the CSV to extend it.
           </p>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+            {CURATED_CONCEPT_BANKS.map((bank) => {
+              const imported = activeBanks.find(
+                (active) => active.sourceFilename === bank.filename
+              );
+              return (
+                <article
+                  key={bank.id}
+                  data-testid={`curated-bank-${bank.id}`}
+                  className={cn("flex flex-col rounded-xl border p-4", bank.accent)}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-1">
+                    <h4 className="font-display text-lg font-medium text-slate-100">{bank.name}</h4>
+                    {imported && (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" /> Imported
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-300">{bank.description}</p>
+                  <p className="mt-3 font-mono-meta text-[11px] text-slate-400">
+                    {bank.concepts.toLocaleString()} concepts · {bank.categories.toLocaleString()} categories
+                  </p>
+                  <div className="mt-auto pt-3 space-y-2">
+                    {imported && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpandedBankId(imported.id);
+                          document.getElementById("seed-imported-banks")?.scrollIntoView({ block: "start" });
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/22"
+                      >
+                        <Compass className="h-3.5 w-3.5" /> Explore imported set
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={loadingCuratedBank !== null || isImporting}
+                      onClick={() => handleCuratedBankSelected(bank)}
+                      data-testid={`preview-curated-${bank.id}`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300/35 bg-amber-300/12 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-300/22 disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <FolderTree className="h-3.5 w-3.5" />
+                      {loadingCuratedBank === bank.id ? "Loading set…" : imported ? "Preview source CSV" : "Preview set"}
+                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <a
+                        href={`${templateBase}${bank.filename}`}
+                        download={bank.filename}
+                        data-testid={bank.id === "roget" ? "download-roget-csv" : `download-${bank.id}-csv`}
+                        className="inline-flex items-center gap-1 text-sky-200 hover:underline"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download CSV
+                      </a>
+                      <a
+                        href={`${templateBase}${bank.provenanceFile}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-slate-400 hover:text-slate-200 hover:underline"
+                      >
+                        Sources &amp; rights
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-slate-400" aria-live="polite">
+            {loadingCuratedBank ? "Loading and validating the selected set…" :
+              CURATED_CONCEPT_BANKS.some((bank) => bank.filename === sourceFilename) && preview
+                ? `${bankName} is loaded. Review its validation and hierarchy below.`
+                : null}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
             <button
               type="button"
               onClick={() => {
-                downloadTextFile(
-                  "concept-bank-template.csv",
-                  generateStarterCsvTemplate()
-                );
+                downloadTextFile("concept-bank-template.csv", generateStarterCsvTemplate());
                 toast.success("Downloaded starter Google Sheets CSV template.");
               }}
               data-testid="download-starter-template"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-300/12 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-300/22 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500"
             >
-              <Download className="h-3.5 w-3.5" />
-              Starter Template (.csv)
+              <Download className="h-3.5 w-3.5" /> Starter Template (.csv)
             </button>
-
             <a
               href={`${templateBase}sample-interdisciplinary-hierarchy.csv`}
               download="sample-interdisciplinary-hierarchy.csv"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500"
             >
-              <Download className="h-3.5 w-3.5 text-sky-300" />
-              Sample Multi-Depth CSV
-            </a>
-
-            <a
-              href={`${templateBase}roget-garden-1911.csv`}
-              download="roget-garden-1911.csv"
-              data-testid="download-roget-csv"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-medium text-emerald-100 hover:bg-emerald-500/22"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
-              The Roget Garden (1911 Public Domain · 1,184 nodes)
+              <Download className="h-3.5 w-3.5 text-sky-300" /> Sample Multi-Depth CSV
             </a>
           </div>
         </div>
@@ -718,6 +808,7 @@ export function SeedEngineImporter({
             </div>
             <button
               type="button"
+              disabled={loadingCuratedBank !== null || isImporting}
               onClick={() => setShowPasteBox((v) => !v)}
               className="text-[11px] text-slate-400 underline-offset-2 hover:text-amber-200 hover:underline cursor-pointer"
             >
@@ -730,6 +821,7 @@ export function SeedEngineImporter({
               ref={fileInputRef}
               type="file"
               accept=".csv,text/csv"
+              disabled={loadingCuratedBank !== null || isImporting}
               data-testid="seed-csv-file-input"
               onChange={(e) =>
                 handleFileSelected(e.target.files?.[0] ?? null).catch(() => {})
@@ -738,6 +830,7 @@ export function SeedEngineImporter({
             />
             <button
               type="button"
+              disabled={loadingCuratedBank !== null || isImporting}
               onClick={() => fileInputRef.current?.click()}
               data-testid="seed-csv-upload-button"
               className="inline-flex items-center gap-2 rounded-xl border border-dashed border-amber-300/45 bg-amber-300/[0.06] px-4 py-2.5 text-xs font-semibold text-amber-100 hover:bg-amber-300/15 cursor-pointer"
@@ -765,12 +858,11 @@ export function SeedEngineImporter({
               />
               <button
                 type="button"
-                onClick={() =>
-                  runValidation(
-                    csvText,
-                    sourceFilename || "pasted-concept-bank.csv"
-                  )
-                }
+                onClick={() => {
+                  ++loadRequestRef.current;
+                  runValidation(csvText, "pasted-concept-bank.csv");
+                }}
+                disabled={loadingCuratedBank !== null || isImporting}
                 data-testid="seed-csv-validate-paste-button"
                 className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-100 hover:bg-sky-500/25 cursor-pointer"
               >
@@ -1008,7 +1100,7 @@ export function SeedEngineImporter({
                   </span>
                   <button
                     type="button"
-                    disabled={isImporting || !canImportConceptBanks}
+                    disabled={isImporting || loadingCuratedBank !== null || !canImportConceptBanks}
                     onClick={() => handleConfirmImport().catch(() => {})}
                     data-testid="seed-confirm-import-button"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45 cursor-pointer"
@@ -1026,6 +1118,7 @@ export function SeedEngineImporter({
       {/* Step 7: Active Imported Concept Banks & Branch Targeting */}
       <section
         className="celestial-panel rounded-2xl p-5"
+        id="seed-imported-banks"
         data-testid="imported-banks-list"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1047,9 +1140,7 @@ export function SeedEngineImporter({
         {activeBanks.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center text-xs text-slate-400">
             <Info className="mx-auto mb-2 h-5 w-5 text-slate-500" />
-            No hierarchical concept banks imported yet. Download the Starter
-            Template or <strong>The Roget Garden (1911 Public Domain CSV)</strong>{" "}
-            above and upload it to begin branch-targeted exploration.
+            No hierarchical concept banks imported yet. Choose a curated set above, preview its hierarchy, and confirm the import to begin branch-targeted exploration.
           </div>
         ) : (
           <div className="mt-4 space-y-3">
