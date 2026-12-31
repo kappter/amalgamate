@@ -34,6 +34,7 @@ import { PotentialQuickConfirmModal } from "@/components/PotentialQuickConfirmMo
 import { SailboatDemoView } from "@/components/SailboatDemoView";
 import { UniverseModal } from "@/components/UniverseModal";
 import { useAmalgamator } from "@/contexts/AmalgamatorContext";
+import { StudyCollectionHandoff } from "@/components/StudyCollectionHandoff";
 import { useAuthUniverse } from "@/contexts/AuthUniverseContext";
 import {
   getDisciplineMeta,
@@ -981,6 +982,7 @@ export default function Home() {
           isDanceMode && activeTab === "encounter" ? "max-w-6xl" : "max-w-7xl"
         )}
       >
+        <StudyCollectionHandoff />
         {storageWarning && (
           <div
             role="alert"
